@@ -91,6 +91,38 @@ namespace odm.ui.core
         }
 
         /// <summary>
+        /// The login a camera's ONVIF session signed in with. Anything that authenticates to
+        /// the camera on its own (RTSP video and metadata streams, batch jobs) must send this
+        /// rather than CurrentAccount: with several stored logins, each camera may accept a
+        /// different one. Falls back to CurrentAccount when the session is unknown or signed
+        /// in anonymously, which is what those paths sent before.
+        /// </summary>
+        public Account AccountFor(odm.core.INvtSession session)
+        {
+            return AccountFor(session != null ? session.credentials : null);
+        }
+
+        /// <summary>See <see cref="AccountFor(odm.core.INvtSession)"/>.</summary>
+        public Account AccountFor(System.Net.NetworkCredential sessionCredential)
+        {
+            if (sessionCredential == null || string.IsNullOrEmpty(sessionCredential.UserName))
+                return CurrentAccount;
+            return new Account { Name = sessionCredential.UserName, Password = sessionCredential.Password };
+        }
+
+        /// <summary>
+        /// <see cref="AccountFor(System.Net.NetworkCredential)"/> as a credential, for code that
+        /// opens its own session to a camera (batch jobs). Null means anonymous.
+        /// </summary>
+        public System.Net.NetworkCredential CredentialFor(System.Net.NetworkCredential sessionCredential)
+        {
+            var account = AccountFor(sessionCredential);
+            if (account.IsAnonymous)
+                return null;
+            return new System.Net.NetworkCredential(account.Name, account.Password);
+        }
+
+        /// <summary>
         /// Returns all stored credentials from CredentialStore.
         /// </summary>
         public IList<Account> GetAllCredentials()

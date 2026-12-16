@@ -163,7 +163,11 @@ namespace odm.ui.activities {
 				DependencyProperty.Register("MetaData", typeof(ObservableCollection<MetadataUnit>), typeof(AnalyticsMetadataSettingsView));
 
 
+		// The camera session the stream belongs to; its login is the one the stream must send.
+		INvtSession streamSession;
+
 		void Reload(INvtSession session) {
+			streamSession = session;
 			var vs = AppDefaults.visualSettings;
 
 			//vidBuff = new VideoBuffer(resolution.Width, resolution.Height);
@@ -193,7 +197,7 @@ namespace odm.ui.activities {
 		void VideoStartup() {
 			playerEngine = new HostedPlayer();
 
-			var account = AccountManager.Instance.CurrentAccount;
+			var account = AccountManager.Instance.AccountFor(streamSession);
 			UserNameToken usToken = null;
 			if (!account.IsAnonymous) {
 				usToken = new UserNameToken(account.Name, account.Password);

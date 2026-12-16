@@ -209,13 +209,16 @@ namespace odm.ui.viewModels {
 			SaveManualList();
 		}
 		void ManualSessionProcess(DeviceDescriptionHolder devHolder) {
-			var creds = GetAllNetworkCredentials();
+			var creds = OrderedCredentialsFor(devHolder);
 			TryManualSessionWithCredentials(devHolder, creds, 0);
 		}
 
 		void TryManualSessionWithCredentials(DeviceDescriptionHolder devHolder,
 			List<System.Net.NetworkCredential> creds, int index) {
-			if (index >= creds.Count) return;
+			if (index >= creds.Count) {
+				ForgetWorkingCredential(devHolder);
+				return;
+			}
 			var factory = new NvtSessionFactory(creds[index]);
 			IdentitySubscriptions.Add(factory.CreateSession(devHolder.Uris)
 				.ObserveOnCurrentDispatcher()
@@ -229,6 +232,7 @@ namespace odm.ui.viewModels {
 								devHolder.session = isession;
 								facade = odmSession;
 								_deviceFactories[devHolder] = factory;
+								RememberWorkingCredential(devHolder, creds[index]);
 								devHolder.Init(mod);
 							}, err => {
 								TryManualSessionWithCredentials(devHolder, creds, index + 1);
@@ -421,6 +425,46 @@ namespace odm.ui.viewModels {
 		
 		NvtSessionFactory _sessionFactory;
 		readonly Dictionary<DeviceDescriptionHolder, NvtSessionFactory> _deviceFactories = new Dictionary<DeviceDescriptionHolder, NvtSessionFactory>();
+
+		// The login each camera last accepted, keyed by host:port, so a refresh tries it
+		// first instead of walking every stored login. In memory only; kept across refreshes.
+		readonly Dictionary<string, System.Net.NetworkCredential> _credentialCache =
+			new Dictionary<string, System.Net.NetworkCredential>(StringComparer.OrdinalIgnoreCase);
+
+		static string CredentialCacheKey(DeviceDescriptionHolder devHolder) {
+			if (devHolder.Uris == null)
+				return null;
+			var uri = devHolder.Uris.FirstOrDefault(u => u != null && u.IsAbsoluteUri);
+			return uri != null ? uri.Authority : null;
+		}
+
+		List<System.Net.NetworkCredential> OrderedCredentialsFor(DeviceDescriptionHolder devHolder) {
+			var creds = GetAllNetworkCredentials();
+			var key = CredentialCacheKey(devHolder);
+			System.Net.NetworkCredential cached;
+			if (key != null && _credentialCache.TryGetValue(key, out cached))
+				creds = CredentialOrder.PreferFirst(creds, cached);
+			return creds;
+		}
+
+		// devHolder.Account is the login batch jobs use for this camera, so it must be the
+		// one that worked, not the current account it was initialised with.
+		void RememberWorkingCredential(DeviceDescriptionHolder devHolder, System.Net.NetworkCredential cred) {
+			devHolder.Account = cred;
+			var key = CredentialCacheKey(devHolder);
+			if (key == null)
+				return;
+			if (cred != null)
+				_credentialCache[key] = cred;
+			else
+				_credentialCache.Remove(key);
+		}
+
+		void ForgetWorkingCredential(DeviceDescriptionHolder devHolder) {
+			var key = CredentialCacheKey(devHolder);
+			if (key != null)
+				_credentialCache.Remove(key);
+		}
 		NvtSessionFactory sessionFactory {
 			get {
 				if (_sessionFactory == null)
@@ -429,13 +473,16 @@ namespace odm.ui.viewModels {
 			}
 		}
 		void SessionProcess(DeviceDescriptionHolder devHolder, bool publishEvent) {
-			var creds = GetAllNetworkCredentials();
+			var creds = OrderedCredentialsFor(devHolder);
 			TrySessionWithCredentials(devHolder, publishEvent, creds, 0);
 		}
 
 		void TrySessionWithCredentials(DeviceDescriptionHolder devHolder, bool publishEvent,
 			List<System.Net.NetworkCredential> creds, int index) {
-			if (index >= creds.Count) return;
+			if (index >= creds.Count) {
+				ForgetWorkingCredential(devHolder);
+				return;
+			}
 			var factory = new NvtSessionFactory(creds[index]);
 			IdentitySubscriptions.Add(factory.CreateSession(devHolder.Uris)
 				.ObserveOnCurrentDispatcher()
@@ -449,6 +496,7 @@ namespace odm.ui.viewModels {
 								devHolder.session = isession;
 								facade = odmSession;
 								_deviceFactories[devHolder] = factory;
+								RememberWorkingCredential(devHolder, creds[index]);
 								devHolder.Init(mod);
 								if (publishEvent) {
 									DeviceSelectedPublish(devHolder, factory);

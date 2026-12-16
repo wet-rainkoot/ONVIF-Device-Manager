@@ -66,17 +66,21 @@ C# calling code.
 
 ### `TrySessionWithCredentials`
 
-For each device that needs a session, `TrySessionWithCredentials` is called. It:
+For each device that needs a session (`TryManualSessionWithCredentials` for manually
+added ones), the list of logins to try is built by `OrderedCredentialsFor`:
 
-1. Checks the **per-device credential cache** (see below).
-2. If cache hit, tries that credential first.
-3. On cache miss or failure, calls `FullCredentialIteration`, which:
-   - Iterates `AccountManager.Instance.GetAllCredentials()` in order.
-   - For each credential, creates an `NvtSessionFactory` and calls `CreateSession`.
-   - On success: caches the credential (see below), sets `devHolder.Account`, continues.
-   - On failure: moves to the next credential.
-   - After all named credentials fail: tries an anonymous (null credential) session as a
-     final fallback.
+1. The current account, then every stored credential (duplicates dropped), then an
+   anonymous (null credential) session as a final fallback.
+2. If the **per-device credential cache** (see below) holds a login for this camera,
+   that login is moved to the front (`CredentialOrder.PreferFirst`).
+
+Each login is then tried in order. For each, an `NvtSessionFactory` is created and
+`CreateSession` plus `GetIdentity` are called:
+
+- On success: the factory is kept in `_deviceFactories`, and `RememberWorkingCredential`
+  sets `devHolder.Account` to the login that worked and caches it.
+- On failure: the next login is tried.
+- When every login has failed, the camera's cache entry is removed.
 
 ### Auth failure is indistinguishable from network error
 
@@ -90,21 +94,42 @@ giving up, multiplying the timeout by N credentials.
 ### Per-device credential cache (`_credentialCache`)
 
 ```csharp
-private readonly Dictionary<string, Account> _credentialCache =
-    new Dictionary<string, Account>(StringComparer.OrdinalIgnoreCase);
+readonly Dictionary<string, System.Net.NetworkCredential> _credentialCache =
+    new Dictionary<string, System.Net.NetworkCredential>(StringComparer.OrdinalIgnoreCase);
 ```
 
-The cache key is the **host portion** of the device's first URI (e.g. `192.168.1.50`).
-When a credential succeeds, it is stored in the cache. On the next refresh, the cached
-credential is tried first — skipping the full iteration if it still works.
+The cache key is the **host and port** of the device's first absolute URI (e.g.
+`192.168.1.50:8080`), so cameras behind one NAT address on different ports keep separate
+entries. When a login succeeds it is stored; on the next refresh it is tried first,
+skipping the logins before it.
 
-**Eviction:** If a cached credential fails (e.g. the camera's password changed), the
-entry is evicted and `FullCredentialIteration` runs from the beginning. The cache is
-in-memory only — it resets on every application restart.
+**Changed passwords:** if the cached login now fails, the remaining logins are tried in
+their usual order, and whichever works replaces the cache entry.
 
-**NAT edge case:** Multiple cameras behind a NAT that share the same host IP (different
-ports only) will share one cache slot. The last successful credential wins. This is an
-accepted trade-off for the common case where host IPs are unique.
+**Removed logins:** the cache only reorders the stored list. A cached login that the user
+has since removed in Credential Manager is not in that list, so it is never tried.
+
+The cache is in-memory only and resets on every application restart. It is kept across
+refreshes.
+
+### Which login each feature sends
+
+ONVIF settings pages go through the session created by the camera's own factory in
+`_deviceFactories`, so they always use the login that worked for that camera.
+
+Anything that authenticates to the camera by itself must send the same login, not
+`AccountManager.CurrentAccount`:
+
+| Feature | Where the login comes from |
+|---|---|
+| Live video (RTSP) | `AccountManager.AccountFor(session)`, with the session resolved from the activity's container |
+| Metadata streams (NVT and NVA) | `AccountManager.AccountFor(session)` |
+| Device, channel and analytics buttons | `AccountManager.AccountFor(args.nvtSession)` |
+| Batch firmware upgrade and restore | `AccountManager.CredentialFor(DeviceDescriptionHolder.Account)`; `Account` is set by `RememberWorkingCredential` |
+
+`AccountFor` returns the session's `credentials`. When the session signed in
+anonymously or is unknown, it falls back to `CurrentAccount`, which is what these paths
+sent before.
 
 ---
 
@@ -208,4 +233,3 @@ only the display controls.
 | DPAPI scope | `credentials.dat` is bound to the current Windows user and machine. Cannot be decrypted by a different user or on a different machine. No export/import. |
 | Cache resets on restart | The per-device credential cache is in-memory only. Every app start re-authenticates each device from the full credential list. |
 | All failures look the same | Auth failures and network errors are both surfaced as `FaultException`/`CommunicationException`. Iteration cannot distinguish them — all failures trigger "try next credential." On unreachable devices this multiplies the connection timeout by the number of credentials. |
-| NAT host collision | Two cameras sharing the same host IP (different ports) share one cache slot. The last successful credential overwrites the previous one. |
