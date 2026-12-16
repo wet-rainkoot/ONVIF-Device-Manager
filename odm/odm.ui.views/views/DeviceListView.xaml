@@ -137,6 +137,10 @@
 				<Button DockPanel.Dock="Right"
 					HorizontalAlignment="Right" Content="{Binding Strings.refresh}" 
 					cmd:Click.Command="{Binding onRefresh}"/>
+				<Button DockPanel.Dock="Right"
+					HorizontalAlignment="Right" Margin="0,0,4,0" Content="Bulk edit"
+					cmd:Click.Command="{Binding onBulkEdit}"
+					ToolTip="View and change the settings of the cameras listed here, many at once"/>
 				<Button DockPanel.Dock="Left"
 					cmd:Click.Command="{Binding onAdd}"
 					HorizontalAlignment="Left" Content="{Binding Strings.manualadd}"

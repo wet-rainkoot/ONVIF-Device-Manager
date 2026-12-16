@@ -1,0 +1,116 @@
+# Bulk Edit: Settings Grid for Many Cameras
+
+ODM's pages show and change one camera at a time. **Bulk edit** shows a setting page as a grid,
+one row per camera, and applies a change to every ticked camera at once. Typical uses: set the
+time zone on all cameras of one model, change a user's password everywhere, or compare firmware
+versions across a site.
+
+---
+
+## Opening it
+
+The **Bulk edit** button in the device list footer opens the window for the cameras the list
+currently shows, so the list's search box (name, location or address) narrows them first.
+
+The window is modal. When it closes after a change the device list only shows after a refresh
+(new names, new passwords), the list refreshes itself.
+
+---
+
+## Layout
+
+- **Selection bar** (top, shared by every tab): All, None, or "Select only these" for a
+  manufacturer and model. Cameras ODM couldn't connect to are listed but can't be ticked.
+- **One tab per ONVIF page.** Each tab reads its values from every camera when first shown, in a
+  grid with the camera's name, address and model, the page's values, and a Status column.
+- **Under the grid**, the tab's editor says what to change. **Apply** asks for confirmation,
+  then sends the change to every ticked camera. Each row shows its own result: green for applied,
+  orange for applied with a note (a value limited to the camera's range), red for failed.
+- **Select failed** ticks just the cameras whose last action failed, to retry them.
+- **Copy table** copies every row with headers, to paste into a spreadsheet.
+
+| Tab | Shows | Changes |
+|---|---|---|
+| Identification | Name, location, firmware, serial, hardware, MAC, IP | Name and location, edited per cell, or one location for all |
+| Date & time | Time zone, DST, NTP/manual clock, camera time, clock offset from this PC, time servers | Time zone and DST; optionally set clocks to this PC's time, or switch to NTP with a given server |
+| Network | Hostname, IP addresses, MAC, DNS, time servers, ports, discovery mode | Hostname (per cell), DNS servers, time servers, discovery mode |
+| Users | The login ODM signs in with; every user on the camera | One user's password on all ticked cameras, creating the user where missing if asked |
+| Video streaming | Profile 1, 2 or 3: encoding, resolution, frame rate, bitrate, GOP, quality | Any of resolution, frame rate, bitrate, GOP, quality |
+| Imaging | Brightness, contrast, saturation, sharpness, IR cut filter, WDR, backlight compensation | Any of those |
+| Maintenance | Firmware, hardware, serial | Reboot |
+
+Firmware upgrade and settings restore for many cameras already have their own windows (Batch
+upgrade and Batch restore, under Background tasks), so Maintenance doesn't repeat them.
+
+---
+
+## Design decisions
+
+### Every call is one the single-camera page already makes
+
+Each tab sends the same ONVIF requests as the matching page, built the same way:
+
+- **Date & time** sends `SetSystemDateAndTime` with the time zone string the Date/Time page
+  would send for the same choice (`TimeZoneViewModel`, including `custom-time-zones.xml`).
+  "Keep each camera's clock setting" keeps NTP cameras on NTP, and sends manual cameras their
+  own clock, moved on by the time since it was read.
+- **Video streaming** keeps the encoding, and limits frame rate, GOP and quality to the ranges
+  from `GetVideoEncoderConfigurationOptions`, as `VideoSettingsActivity` does. A resolution the
+  camera doesn't offer is an error for that camera rather than a guess.
+- **Imaging** reads the current `ImagingSettings20`, changes only the chosen fields, and writes
+  it back, as `ImagingSettingsActivity` does. Values are limited to `GetOptions` ranges.
+
+So if a change works on one camera's page, the bulk tab does the same thing to every ticked
+camera. If a camera rejects it there, it rejects it here.
+
+### Each camera uses its own session and login
+
+Rows use the session the device list created for the camera, which signed in with the stored
+login that worked for it (see [credentials.md](../credentials.md)). Different cameras can
+have different passwords.
+
+### Changing a password
+
+The Users tab reads each camera's users first, so `SetUser` keeps each account's level. When
+the changed user is the one ODM signs in with, that camera's session is marked stale: nothing
+more is sent to it, and its row says it reconnects when the device list refreshes. With "Save
+this login" ticked (the default), the new login is added to the stored logins as soon as the
+first camera accepts it, so closing the window early can't strand cameras on a password ODM
+doesn't know.
+
+### Not editable in bulk: IP addresses and gateways
+
+A wrong address or gateway applied to many cameras could cut them all off. The Network tab
+shows addresses but leaves changing them to each camera's Network page.
+
+### A few cameras at a time
+
+`BulkQueue` runs at most 6 cameras' jobs at once, so a long camera list doesn't open hundreds
+of connections. All jobs start, and their callbacks return, on the UI thread, so the queue
+needs no locks.
+
+---
+
+## Code
+
+| File | Role |
+|---|---|
+| `odm/odm.ui.views/bulk/Bulk.cs` | `BulkCamera`, `BulkRow`, `BulkQueue`, `BulkCategory` (the tab contract), call helpers |
+| `odm/odm.ui.views/bulk/BulkTab.cs` | One tab's grid, editor area, load and apply flow |
+| `odm/odm.ui.views/bulk/BulkEditWindow.xaml(.cs)` | The window and selection bar |
+| `odm/odm.ui.views/bulk/*Category.cs` | One class per tab |
+| `odm/odm.ui.views/bulk/BulkFormat.cs`, `BulkForm.cs` | Display text and editor layout helpers |
+| `odm/odm.tests/BulkEditTests.cs` | Queue, call-combining and formatting tests |
+
+To add a tab, subclass `BulkCategory` (columns, `Load`, editor, `PrepareApply`, `Describe`,
+`Apply`) and add it to the list in `BulkEditWindow`.
+
+---
+
+## Known limitations
+
+- The window's text is English only; it isn't in the localization files yet.
+- Video streaming uses the Media1 encoder calls, as the Video streaming page does. On cameras
+  that expose H.265 only through Media2, rate settings are applied as H.264 settings, the same
+  as on that page.
+- Imaging uses each camera's first video source.

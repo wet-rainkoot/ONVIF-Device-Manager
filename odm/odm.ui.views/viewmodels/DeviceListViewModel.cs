@@ -526,7 +526,31 @@ namespace odm.ui.viewModels {
 			onAdd = new DelegateCommand(() => {
 				ManualAdd();
 			});
+			onBulkEdit = new DelegateCommand(() => {
+				BulkEdit();
+			});
 		}
+
+		// Opens the bulk window for the cameras the list shows (so its search box narrows them).
+		void BulkEdit() {
+			var devices = DisplayDevices.ToList();
+			if (devices.Count == 0) {
+				MessageBox.Show(Application.Current.MainWindow,
+					"There are no cameras in the list. Refresh the list or add cameras first.",
+					"Bulk edit", MessageBoxButton.OK, MessageBoxImage.Information);
+				return;
+			}
+			bool needsRefresh = odm.ui.bulk.BulkEditWindow.ShowFor(devices, Application.Current.MainWindow);
+			if (needsRefresh)
+				Refresh();
+		}
+
+		public ICommand onBulkEdit {
+			get { return (ICommand)GetValue(onBulkEditProperty); }
+			set { SetValue(onBulkEditProperty, value); }
+		}
+		public static readonly DependencyProperty onBulkEditProperty =
+			DependencyProperty.Register("onBulkEdit", typeof(ICommand), typeof(DeviceListViewModel));
 		public ICommand onRefresh {
 			get { return (ICommand)GetValue(onRefreshProperty); }
 			set { SetValue(onRefreshProperty, value); }

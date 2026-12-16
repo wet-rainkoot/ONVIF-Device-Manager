@@ -298,6 +298,20 @@
     <Compile Include="views\CredentialManagerView.xaml.cs">
       <DependentUpon>CredentialManagerView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="bulk\Bulk.cs" />
+    <Compile Include="bulk\BulkForm.cs" />
+    <Compile Include="bulk\BulkFormat.cs" />
+    <Compile Include="bulk\BulkTab.cs" />
+    <Compile Include="bulk\BulkEditWindow.xaml.cs">
+      <DependentUpon>BulkEditWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="bulk\IdentificationCategory.cs" />
+    <Compile Include="bulk\DateTimeCategory.cs" />
+    <Compile Include="bulk\NetworkCategory.cs" />
+    <Compile Include="bulk\UsersCategory.cs" />
+    <Compile Include="bulk\VideoStreamingCategory.cs" />
+    <Compile Include="bulk\ImagingCategory.cs" />
+    <Compile Include="bulk\MaintenanceCategory.cs" />
     <Compile Include="views\KeyValuePairsBlock.xaml.cs">
       <DependentUpon>KeyValuePairsBlock.xaml</DependentUpon>
     </Compile>
@@ -638,6 +652,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="views\CredentialManagerView.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="bulk\BulkEditWindow.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
