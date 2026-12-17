@@ -158,7 +158,7 @@ namespace odm.ui.views.SectionNVT {
 			}
 		}
 		void CreateEmergencyButtons(SourceViewArgs args) {
-			var curAccount = AccountManager.Instance.CurrentAccount;
+			var curAccount = AccountManager.Instance.AccountFor(args.nvtSession);
 			//Name = "No profile available. Video source name: " + profToken;
 			////Snapshot = doGetImageSourceFromResource("odm-ui-views", "images/snapshot.png");
 			//Snapshot = Resources.snapshot.ToBitmapSource();
@@ -166,7 +166,7 @@ namespace odm.ui.views.SectionNVT {
 			Buttons.Add(new ProfilesButton(container.Resolve<EventAggregator>(), args.nvtSession, args.channelDescr.videoSource.token, null, curAccount, dataProcInfo));
 		}
 		void LoadButtons(SourceViewArgs args) {
-			var curAccount = AccountManager.Instance.CurrentAccount;
+			var curAccount = AccountManager.Instance.AccountFor(args.nvtSession);
 			var vsToken = args.channelDescr.videoSource.token;
 
 			if (args.selectedProfile.videoEncoderConfiguration != null) {
@@ -178,6 +178,8 @@ namespace odm.ui.views.SectionNVT {
 			if (imgCaps != null && !String.IsNullOrEmpty(imgCaps.xAddr)) {
 				Buttons.Add(new ImagingButton(container.Resolve<EventAggregator>(), args.nvtSession, vsToken, args.selectedProfile, curAccount, dataProcInfo));
 			}
+			if (args.selectedProfile.videoSourceConfiguration != null)
+				Buttons.Add(new OsdButton(container.Resolve<EventAggregator>(), args.nvtSession, vsToken, args.selectedProfile, curAccount, dataProcInfo));
 
 			if (args.selectedProfile.videoAnalyticsConfiguration != null && args.capabilities.analytics != null && args.capabilities.analytics.analyticsModuleSupport)
 				Buttons.Add(new AnalyticsButton(container.Resolve<EventAggregator>(), args.nvtSession, vsToken, args.selectedProfile, curAccount, dataProcInfo));

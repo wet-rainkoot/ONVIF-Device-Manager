@@ -262,5 +262,59 @@ namespace odm.tests
             Assert.AreEqual(1, all.Count);
             Assert.AreEqual("new1", all[0].Name);
         }
+
+        // ------------------------------------------------------------------
+        // AccountFor: the login a camera's session used, for streams and batch jobs
+        // ------------------------------------------------------------------
+
+        [TestMethod]
+        public void AccountFor_SessionLogin_ReturnsThatLogin_NotCurrentAccount()
+        {
+            _amCurrentAccount.SetValue(_am, new Account { Name = "admin", Password = "first" });
+
+            var result = _am.AccountFor(new System.Net.NetworkCredential("admin", "second"));
+
+            Assert.AreEqual("admin", result.Name);
+            Assert.AreEqual("second", result.Password);
+        }
+
+        [TestMethod]
+        public void AccountFor_AnonymousSession_FallsBackToCurrentAccount()
+        {
+            var current = new Account { Name = "admin", Password = "first" };
+            _amCurrentAccount.SetValue(_am, current);
+
+            Assert.AreEqual(current, _am.AccountFor((System.Net.NetworkCredential)null));
+            Assert.AreEqual(current, _am.AccountFor(new System.Net.NetworkCredential("", "")));
+        }
+
+        [TestMethod]
+        public void AccountFor_NullSession_FallsBackToCurrentAccount()
+        {
+            var current = new Account { Name = "admin", Password = "first" };
+            _amCurrentAccount.SetValue(_am, current);
+
+            Assert.AreEqual(current, _am.AccountFor((odm.core.INvtSession)null));
+        }
+
+        [TestMethod]
+        public void CredentialFor_DeviceLogin_ReturnsThatLogin()
+        {
+            _amCurrentAccount.SetValue(_am, new Account { Name = "admin", Password = "first" });
+
+            var result = _am.CredentialFor(new System.Net.NetworkCredential("admin", "second"));
+
+            Assert.AreEqual("second", result.Password);
+        }
+
+        [TestMethod]
+        public void CredentialFor_NoDeviceLogin_FallsBackToCurrentAccount_OrNullWhenAnonymous()
+        {
+            _amCurrentAccount.SetValue(_am, new Account { Name = "admin", Password = "first" });
+            Assert.AreEqual("first", _am.CredentialFor(null).Password);
+
+            _amCurrentAccount.SetValue(_am, Account.Anonymous);
+            Assert.IsNull(_am.CredentialFor(null));
+        }
     }
 }

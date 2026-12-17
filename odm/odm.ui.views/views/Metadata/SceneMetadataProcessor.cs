@@ -58,12 +58,14 @@ namespace odm.ui.views {
                                             objTransform = frameTransform;
 
                                         var shape = appearance.shape;
-                                        if (shape != null) {
+                                        if (shape != null && shape.boundingBox != null) {
                                             var bb = shape.boundingBox;
                                             var gc = shape.centerOfGravity;
 
                                             var boundingBox = Convert(bb);
-                                            var currentPosition = Convert(gc);
+                                            // Some cameras send no centre of gravity; use the box's centre.
+                                            var currentPosition = gc != null ? Convert(gc)
+                                                : new Point((bb.left + bb.right) / 2.0, (bb.top + bb.bottom) / 2.0);
 
                                             if (objTransform != null) {
                                                 boundingBox = Transform(boundingBox, objTransform);

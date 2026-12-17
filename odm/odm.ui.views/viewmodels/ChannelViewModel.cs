@@ -263,7 +263,7 @@ namespace odm.ui.viewModels {
 			CallDefaultProfile(videoSource.token);
 		}
 		void CreateEmergencyButtons(string profToken) {
-			var curAccount = AccountManager.Instance.CurrentAccount;
+			var curAccount = AccountManager.Instance.AccountFor(session);
 			Name = "No profile available. Video source name: " + profToken;
 			//Snapshot = doGetImageSourceFromResource("odm-ui-views", "images/snapshot.png");
 			Snapshot = Resources.snapshot.ToBitmapSource();
@@ -271,7 +271,7 @@ namespace odm.ui.viewModels {
 			Buttons.Add(new ProfilesButton(container.Resolve<EventAggregator>(), session, videoSource.token, null, curAccount, dataProcInfo));
 		}
 		void CreateButtons(Profile profile) {
-			var curAccount = AccountManager.Instance.CurrentAccount;
+			var curAccount = AccountManager.Instance.AccountFor(session);
 
 			if (profile.videoEncoderConfiguration != null) {
 				Buttons.Add(new LiveVideoButton(container.Resolve<EventAggregator>(), session, videoSource.token, profile, curAccount, dataProcInfo));
@@ -279,6 +279,8 @@ namespace odm.ui.viewModels {
 			}
 			if (devcap.imaging != null && devcap.imaging.xAddr != null && devcap.imaging.xAddr != string.Empty)
 				Buttons.Add(new ImagingButton(container.Resolve<EventAggregator>(), session, videoSource.token, profile, curAccount, dataProcInfo));
+			if (profile.videoSourceConfiguration != null)
+				Buttons.Add(new OsdButton(container.Resolve<EventAggregator>(), session, videoSource.token, profile, curAccount, dataProcInfo));
 
 			if (profile.videoEncoderConfiguration != null) {
 				if (profile.videoAnalyticsConfiguration != null && devcap.analytics != null && devcap.analytics.analyticsModuleSupport)

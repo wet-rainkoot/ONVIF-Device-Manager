@@ -108,7 +108,11 @@ namespace odm.ui.activities {
 			videoBuff = new VideoBuffer(res.width, res.height);
 			player.SetVideoBuffer(videoBuff);
 
-			var account = AccountManager.Instance.CurrentAccount;
+			// The stream must use the login this camera accepted, not the current account.
+			odm.core.INvtSession session = null;
+			if (activityContext != null && activityContext.container.IsRegistered<odm.core.INvtSession>())
+				session = activityContext.container.Resolve<odm.core.INvtSession>();
+			var account = AccountManager.Instance.AccountFor(session);
 			UserNameToken utoken = null;
 			if (!account.IsAnonymous) {
 				utoken = new UserNameToken(account.Name, account.Password);

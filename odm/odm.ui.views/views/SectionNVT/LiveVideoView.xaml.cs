@@ -107,7 +107,12 @@ namespace odm.ui.activities {
                 eventMetadataProcessor.Processors.Add(new AbandonedItemAlarmMetadataProcessor(model.videoSourceConfToken, model.videoAnalyticsConfToken, alarmsHolder.EntityInitialized, alarmsHolder.EntityChanged, alarmsHolder.EntityDeleted));
                 eventMetadataProcessor.Processors.Add(new TripwireAlarmMetadataProcessor(model.videoSourceConfToken, model.videoAnalyticsConfToken, alarmsHolder.EntityInitialized, alarmsHolder.EntityChanged, alarmsHolder.EntityDeleted));
                 eventMetadataProcessor.Processors.Add(new TamperingDetectorAlarmMetadataProcessor(model.videoSourceToken, null, alarmsHolder.EntityInitialized, alarmsHolder.EntityChanged, alarmsHolder.EntityDeleted));
-                var metadataProcessor = new MetadataProcessor(eventMetadataProcessor, null);
+                // Standard ONVIF metadata, from any camera: motion events, and object boxes from
+                // the scene description (tt:Frame/tt:Object). The processors above read only
+                // Synesis's own topics.
+                eventMetadataProcessor.Processors.Add(new StandardMotionMetadataProcessor(model.videoSourceToken, model.videoSourceConfToken, alarmsHolder.EntityChanged, alarmsHolder.EntityDeleted));
+                var sceneMetadataProcessor = new SceneMetadataProcessor(movingObjectsHolder.EntityInitialized, movingObjectsHolder.EntityChanged, movingObjectsHolder.EntityDeleted);
+                var metadataProcessor = new MetadataProcessor(eventMetadataProcessor, sceneMetadataProcessor);
                 metadataReceiver = new MetadataFramer(metadataProcessor.Process);
             }
 

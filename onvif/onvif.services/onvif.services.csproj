@@ -69,6 +69,7 @@
     <Compile Include="MulticastCapabilitiesBindingElement.cs" />
     <Compile Include="OnvifFactory.cs" />
     <Compile Include="onvif.services.cs" />
+    <Compile Include="Osd.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Service References\services\Reference.cs">
       <AutoGen>True</AutoGen>

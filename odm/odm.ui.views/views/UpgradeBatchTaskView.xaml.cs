@@ -227,16 +227,9 @@ namespace odm.ui.views {
 				StartUpgrade(item, dlg.FileName);
 			});
 		}
-        System.Net.NetworkCredential LoadCurrentAccount() {
-            var acc = AccountManager.Instance.CurrentAccount;
-            System.Net.NetworkCredential account = null;
-            if (!acc.IsAnonymous)
-                account = new System.Net.NetworkCredential() { UserName = acc.Name, Password = acc.Password };
-            
-            return account;
-        }
         void StartUpgrade(BatchItem bitem, string binPath){
-            NvtSessionFactory sessionFactory = new NvtSessionFactory(LoadCurrentAccount());
+            // The login this camera accepted when it was found, not the current account.
+            NvtSessionFactory sessionFactory = new NvtSessionFactory(AccountManager.Instance.CredentialFor(bitem.Device.Account));
 
             IdentitySubscriptions.Add(sessionFactory.CreateSession(bitem.Device.Uris)
                       .ObserveOnCurrentDispatcher()

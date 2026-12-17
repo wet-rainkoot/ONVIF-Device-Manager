@@ -120,7 +120,7 @@ Deserialization fails at runtime if a camera returns an encoding value not prese
 
 Credentials are managed outside the F# session layer. `DeviceListViewModel.cs` (C#) owns credential iteration:
 
-1. Checks the per-device credential cache (keyed by host IP)
+1. Tries the login that last worked for the camera first (per-device cache keyed by host:port)
 2. On cache miss or failure, iterates all stored credentials via `AccountManager`
 3. Falls back to anonymous session as a last resort
 

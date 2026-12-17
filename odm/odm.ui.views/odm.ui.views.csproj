@@ -260,6 +260,7 @@
     <Compile Include="core\AccountManager.cs" />
     <Compile Include="core\CredentialStore.cs" />
     <Compile Include="core\LoginActionHelper.cs" />
+    <Compile Include="core\CredentialOrder.cs" />
     <Compile Include="core\CustomCommands.cs" />
     <Compile Include="core\DataProcessInfo.cs" />
     <Compile Include="core\DeviceDescriptionHolder.cs" />
@@ -297,6 +298,24 @@
     <Compile Include="views\CredentialManagerView.xaml.cs">
       <DependentUpon>CredentialManagerView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="bulk\Bulk.cs" />
+    <Compile Include="bulk\BulkForm.cs" />
+    <Compile Include="bulk\BulkFormat.cs" />
+    <Compile Include="bulk\BulkOnvif.cs" />
+    <Compile Include="bulk\CapabilitiesCategory.cs" />
+    <Compile Include="bulk\BulkTab.cs" />
+    <Compile Include="bulk\BulkEditWindow.xaml.cs">
+      <DependentUpon>BulkEditWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="bulk\IdentificationCategory.cs" />
+    <Compile Include="bulk\DateTimeCategory.cs" />
+    <Compile Include="bulk\NetworkCategory.cs" />
+    <Compile Include="bulk\UsersCategory.cs" />
+    <Compile Include="bulk\VideoStreamingCategory.cs" />
+    <Compile Include="bulk\ImagingCategory.cs" />
+    <Compile Include="bulk\MotionCategory.cs" />
+    <Compile Include="bulk\OsdCategory.cs" />
+    <Compile Include="bulk\MaintenanceCategory.cs" />
     <Compile Include="views\KeyValuePairsBlock.xaml.cs">
       <DependentUpon>KeyValuePairsBlock.xaml</DependentUpon>
     </Compile>
@@ -305,6 +324,7 @@
     <Compile Include="views\Metadata\MetadataProcessor.cs" />
     <Compile Include="views\Metadata\MotionAlarmMetadataProcessor.cs" />
     <Compile Include="views\Metadata\SceneMetadataProcessor.cs" />
+    <Compile Include="views\Metadata\StandardMotionMetadataProcessor.cs" />
     <Compile Include="views\Metadata\TamperingDeterctorAlarmMetadataProcessor.cs" />
     <Compile Include="views\Metadata\TripwireAlarmMetadataProcessor.cs" />
     <Compile Include="views\Metadata\LoiteringAlarmMetadataProcessor.cs" />
@@ -637,6 +657,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="views\CredentialManagerView.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="bulk\BulkEditWindow.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

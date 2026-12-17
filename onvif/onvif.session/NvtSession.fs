@@ -86,6 +86,12 @@ namespace odm.core
         abstract deviceUri:Uri
         abstract GetAllCapabilities: unit -> Async<Capabilities>
         abstract GetVideoEncoderConfigurationsMedia2: unit -> Async<VideoEncoderConfiguration[]>
+        // On-screen display (Media2 when offered, else Media1). See Osd.cs.
+        abstract GetOSDs: configurationToken:string -> Async<OsdConfig[]>
+        abstract GetOSDOptions: configurationToken:string -> Async<OsdOptions>
+        abstract SetOSD: osd:OsdConfig -> Async<unit>
+        abstract CreateOSD: osd:OsdConfig -> Async<string>
+        abstract DeleteOSD: osdToken:string -> Async<unit>
     end
 
     type private ServiceEndpointMap = {
@@ -438,6 +444,13 @@ namespace odm.core
             let comp = factory_wrapper (fun(useTls)-> Async.Memoize(async{
                 do! Async.SwitchToThreadPool()
                 return NvtSessionFactory.CreateChannelFactory<IMedia2>(false, false, credentials |> NotNull, useTls)
+            }))
+            fun(useTls)->comp(useTls)
+
+        let getRawFactory =
+            let comp = factory_wrapper (fun(useTls)-> Async.Memoize(async{
+                do! Async.SwitchToThreadPool()
+                return NvtSessionFactory.CreateChannelFactory<IOnvifRawPort>(false, false, credentials |> NotNull, useTls)
             }))
             fun(useTls)->comp(useTls)
 
@@ -1124,6 +1137,68 @@ namespace odm.core
                 })
                 fun()->comp
 
+            // One raw client per service address, kept for the session like the other clients.
+            let rawClients = new Dictionary<string, Async<IOnvifRawPort>>()
+            let GetRawClient (xaddr:string) =
+                lock rawClients (fun () ->
+                    match rawClients.TryGetValue(xaddr) with
+                    | true, client -> client
+                    | _ ->
+                        let client = Async.Memoize(async{
+                            do! Async.SwitchToThreadPool()
+                            let! url = FixUrl(new Uri(xaddr, UriKind.RelativeOrAbsolute))
+                            let useTls = url.Scheme = Uri.UriSchemeHttps
+                            let! factory = getRawFactory(useTls)
+                            let proxy = factory.CreateChannel(new EndpointAddress(url))
+                            do! SetupUserNameToken(proxy :?> IClientChannel)
+                            return proxy
+                        })
+                        rawClients.[xaddr] <- client
+                        client)
+
+            // Sends a hand-built SOAP body to a service address and returns the reply body, for
+            // operations with no generated proxy (OSD). A SOAP fault is raised as a
+            // FaultException, as the generated proxies do.
+            let InvokeRaw (xaddr:string) (action:string) (body:XElement) = async{
+                let! proxy = GetRawClient xaddr
+                // SOAP 1.2 without WS-Addressing, as CreateChannelFactory builds for every ONVIF service.
+                let request = System.ServiceModel.Channels.Message.CreateMessage(MessageVersion.Soap12, action, new XElementBodyWriter(body))
+                let! (response:System.ServiceModel.Channels.Message) = Async.FromBeginEnd((fun (callback, state) -> proxy.BeginInvoke(request, callback, state)), (fun (result:IAsyncResult) -> proxy.EndInvoke(result)))
+                use response = response
+                if response.IsFault then
+                    let fault = MessageFault.CreateFault(response, Int32.MaxValue)
+                    return raise (new FaultException(fault, action))
+                else
+                    // Read the whole body before WCF closes the reader (see GetVideoEncoderConfigurationsMedia2).
+                    let reader = response.GetReaderAtBodyContents()
+                    return XElement.Parse(reader.ReadOuterXml())
+            }
+
+            // OSD operations exist in Media2 and Media1 with the same types. Media2 is tried first
+            // when the camera offers it, then Media1 (docs/principles.md). A timeout is not retried
+            // on Media1: the first request may have been carried out.
+            let InvokeOsd (operation:string) (build:string -> XElement) = async{
+                let! eps = GetResolvedEndpoints()
+                let viaMedia1 (media2Error: exn option) = async{
+                    match eps.Media1XAddr with
+                    | Some x1 -> return! InvokeRaw x1 (OsdXml.Action(OsdXml.Media1Ns, operation)) (build OsdXml.Media1Ns)
+                    | None ->
+                        match media2Error with
+                        | Some err -> return raise err
+                        | None -> return raise (new InvalidOperationException("The camera reports no media service"))
+                }
+                match eps.Media2XAddr with
+                | Some x2 when eps.HasMedia2 ->
+                    let! media2 = Async.Catch(InvokeRaw x2 (OsdXml.Action(OsdXml.Media2Ns, operation)) (build OsdXml.Media2Ns))
+                    match media2 with
+                    | Choice1Of2 reply -> return reply
+                    | Choice2Of2 (:? TimeoutException as err) -> return raise err
+                    | Choice2Of2 err ->
+                        dbg.Error(err)
+                        return! viaMedia1 (Some err)
+                | _ -> return! viaMedia1 None
+            }
+
             let MediaGetVideoSources = 
                 let comp = Async.Memoize(async{
                     let! media = GetMediaClient()
@@ -1300,6 +1375,31 @@ namespace odm.core
                         with err ->
                             dbg.Error(err)
                             return [||]
+                    }
+
+                    member this.GetOSDs(configurationToken:string): Async<OsdConfig[]> = async{
+                        let! reply = InvokeOsd "GetOSDs" (fun ns -> OsdXml.GetOSDsRequest(ns, configurationToken))
+                        return OsdXml.ParseGetOSDsResponse(reply)
+                    }
+
+                    member this.GetOSDOptions(configurationToken:string): Async<OsdOptions> = async{
+                        let! reply = InvokeOsd "GetOSDOptions" (fun ns -> OsdXml.GetOSDOptionsRequest(ns, configurationToken))
+                        return OsdXml.ParseGetOSDOptionsResponse(reply)
+                    }
+
+                    member this.SetOSD(osd:OsdConfig): Async<unit> = async{
+                        let! _ = InvokeOsd "SetOSD" (fun ns -> OsdXml.SetOSDRequest(ns, osd))
+                        return ()
+                    }
+
+                    member this.CreateOSD(osd:OsdConfig): Async<string> = async{
+                        let! reply = InvokeOsd "CreateOSD" (fun ns -> OsdXml.CreateOSDRequest(ns, osd))
+                        return OsdXml.ParseCreateOSDResponse(reply)
+                    }
+
+                    member this.DeleteOSD(osdToken:string): Async<unit> = async{
+                        let! _ = InvokeOsd "DeleteOSD" (fun ns -> OsdXml.DeleteOSDRequest(ns, osdToken))
+                        return ()
                     }
 
                 end

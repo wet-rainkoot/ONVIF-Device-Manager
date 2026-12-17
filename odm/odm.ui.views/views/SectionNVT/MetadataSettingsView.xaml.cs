@@ -206,7 +206,11 @@ namespace odm.ui.activities {
 
 		//public ObservableCollection<MetadataUnit> MetaData { get; set; }
 
+		// The camera session the stream belongs to; its login is the one the stream must send.
+		INvtSession streamSession;
+
 		void Reload(INvtSession session) {
+			streamSession = session;
 			var vs = AppDefaults.visualSettings;
 
 			StreamSetup strSetup = new StreamSetup() {
@@ -246,7 +250,7 @@ namespace odm.ui.activities {
 		void VideoStartup(IVideoInfo iVideo) {
 			playerEngine = new HostedPlayer();
 			
-			var account = AccountManager.Instance.CurrentAccount;
+			var account = AccountManager.Instance.AccountFor(streamSession);
 			UserNameToken usToken = null;
 			if (!account.IsAnonymous) {
 				usToken = new UserNameToken(account.Name, account.Password);
