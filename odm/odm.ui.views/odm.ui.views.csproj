@@ -301,6 +301,8 @@
     <Compile Include="bulk\Bulk.cs" />
     <Compile Include="bulk\BulkForm.cs" />
     <Compile Include="bulk\BulkFormat.cs" />
+    <Compile Include="bulk\BulkOnvif.cs" />
+    <Compile Include="bulk\CapabilitiesCategory.cs" />
     <Compile Include="bulk\BulkTab.cs" />
     <Compile Include="bulk\BulkEditWindow.xaml.cs">
       <DependentUpon>BulkEditWindow.xaml</DependentUpon>
@@ -311,6 +313,8 @@
     <Compile Include="bulk\UsersCategory.cs" />
     <Compile Include="bulk\VideoStreamingCategory.cs" />
     <Compile Include="bulk\ImagingCategory.cs" />
+    <Compile Include="bulk\MotionCategory.cs" />
+    <Compile Include="bulk\OsdCategory.cs" />
     <Compile Include="bulk\MaintenanceCategory.cs" />
     <Compile Include="views\KeyValuePairsBlock.xaml.cs">
       <DependentUpon>KeyValuePairsBlock.xaml</DependentUpon>

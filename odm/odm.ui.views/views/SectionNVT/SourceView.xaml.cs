@@ -178,6 +178,8 @@ namespace odm.ui.views.SectionNVT {
 			if (imgCaps != null && !String.IsNullOrEmpty(imgCaps.xAddr)) {
 				Buttons.Add(new ImagingButton(container.Resolve<EventAggregator>(), args.nvtSession, vsToken, args.selectedProfile, curAccount, dataProcInfo));
 			}
+			if (args.selectedProfile.videoSourceConfiguration != null)
+				Buttons.Add(new OsdButton(container.Resolve<EventAggregator>(), args.nvtSession, vsToken, args.selectedProfile, curAccount, dataProcInfo));
 
 			if (args.selectedProfile.videoAnalyticsConfiguration != null && args.capabilities.analytics != null && args.capabilities.analytics.analyticsModuleSupport)
 				Buttons.Add(new AnalyticsButton(container.Resolve<EventAggregator>(), args.nvtSession, vsToken, args.selectedProfile, curAccount, dataProcInfo));

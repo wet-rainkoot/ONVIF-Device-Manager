@@ -351,6 +351,21 @@ namespace odm.ui.links {
 
         public LinkButtonsStrings Titles { get { return LinkButtonsStrings.instance; } }
     }
+    /// <summary>Opens the OSD settings of this channel's video source.</summary>
+    public class OsdButton : ChannelButtonBase {
+        public OsdButton(IEventAggregator eventAggregator, INvtSession session, String channelToken, Profile profile, Account currentAccount, IVideoInfo videoInfo)
+            : base(eventAggregator, session, currentAccount, channelToken, profile, videoInfo) {
+            LinkName = "On-screen display (OSD)";
+        }
+        public override void ButtonClick() {
+            var vsc = profile != null && profile.videoSourceConfiguration != null ? profile.videoSourceConfiguration.token : null;
+            if (vsc == null) return;
+            var camera = new odm.ui.bulk.BulkCamera(session, null);
+            odm.ui.bulk.BulkEditWindow.ShowSingle(camera, new odm.ui.bulk.OsdCategory(vsc),
+                "On-screen display: " + camera.Name, Application.Current.MainWindow);
+            IsChecked = false;
+        }
+    }
     public class MetadataButton : ChannelButtonBase {
 		public MetadataButton(IEventAggregator eventAggregator, INvtSession session, String channelToken, Profile profile, Account currentAccount, IVideoInfo videoInfo)
             : base(eventAggregator, session, currentAccount, channelToken, profile, videoInfo) {

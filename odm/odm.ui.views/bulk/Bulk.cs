@@ -29,6 +29,17 @@ namespace odm.ui.bulk {
 	/// selection made on one tab holds on the others.
 	/// </summary>
 	public sealed class BulkCamera : Notifier {
+		/// <summary>A camera known only by its session (a page opened from one camera's channel).</summary>
+		public BulkCamera(INvtSession session, string name) {
+			Session = session;
+			Address = session != null && session.deviceUri != null ? session.deviceUri.Host : string.Empty;
+			Name = string.IsNullOrEmpty(name) ? Address : name;
+			Manufacturer = Model = Firmware = string.Empty;
+			Login = session == null ? string.Empty
+				: session.credentials == null || string.IsNullOrEmpty(session.credentials.UserName) ? "(anonymous)"
+				: session.credentials.UserName;
+		}
+
 		public BulkCamera(DeviceDescriptionHolder device) {
 			Device = device;
 			Session = device.session;
@@ -96,6 +107,8 @@ namespace odm.ui.bulk {
 
 		public BulkCamera Camera { get; private set; }
 		public bool IsLoaded { get; set; }
+		/// <summary>Set when loading found the camera doesn't offer this tab's feature.</summary>
+		public bool NotOffered { get; set; }
 
 		string status = string.Empty;
 		public string Status { get { return status; } private set { Set(ref status, value, "Status"); } }
@@ -105,6 +118,8 @@ namespace odm.ui.bulk {
 
 		public void SetBusy(string text) { State = RowState.Busy; Status = text; }
 		public void SetIdle() { State = RowState.Idle; Status = string.Empty; }
+		public void SetOffline(string text) { State = RowState.Offline; Status = text; }
+		public void SetNote(string text) { State = RowState.Idle; Status = text; }
 		public void SetOk(string text) { State = RowState.Ok; Status = text; }
 		public void SetWarning(string text) { State = RowState.Warning; Status = text; }
 		public void SetFailed(string prefix, Exception err) {
@@ -208,10 +223,19 @@ namespace odm.ui.bulk {
 		/// <summary>Reads the tab's values from one camera. Calls done(null) on success.</summary>
 		public abstract IDisposable Load(BulkRow row, Action<Exception> done);
 
+		/// <summary>Text for the Status column after a successful read; null leaves it empty.</summary>
+		public virtual string StatusAfterLoad(BulkRow row) { return null; }
+
 		/// <summary>The controls under the grid that say what to change.</summary>
 		public abstract FrameworkElement CreateEditor();
 
 		public virtual string ApplyLabel { get { return "Apply to selected"; } }
+
+		/// <summary>False for tabs that only read (Capabilities): no Apply button.</summary>
+		public virtual bool CanApply { get { return true; } }
+
+		/// <summary>Heading of the box under the grid.</summary>
+		public virtual string EditorHeader { get { return "Change the selected cameras"; } }
 
 		/// <summary>
 		/// Checks the editor before anything is sent. Returns a message for the user when
@@ -311,6 +335,22 @@ namespace odm.ui.bulk {
 			return current;
 		}
 
+		/// <summary>
+		/// The camera said it doesn't implement the operation (ONVIF ActionNotSupported, or a
+		/// fault saying so), as opposed to failing at it.
+		/// </summary>
+		public static bool IsNotSupported(Exception err) {
+			var fault = err as System.ServiceModel.FaultException;
+			for (var code = fault != null ? fault.Code : null; code != null; code = code.SubCode) {
+				if (code.Name != null && code.Name.IndexOf("NotSupported", StringComparison.OrdinalIgnoreCase) >= 0)
+					return true;
+			}
+			var msg = err != null ? err.Message ?? string.Empty : string.Empty;
+			return msg.IndexOf("ActionNotSupported", StringComparison.OrdinalIgnoreCase) >= 0
+				|| msg.IndexOf("not supported", StringComparison.OrdinalIgnoreCase) >= 0
+				|| msg.IndexOf("not implemented", StringComparison.OrdinalIgnoreCase) >= 0;
+		}
+
 		/// <summary>A short, readable reason for a failure.</summary>
 		public static string Describe(Exception err) {
 			if (err == null) return string.Empty;
@@ -324,6 +364,14 @@ namespace odm.ui.bulk {
 		public static string JoinNonEmpty(string separator, IEnumerable<string> parts) {
 			return string.Join(separator, parts.Where(p => !string.IsNullOrEmpty(p)).ToArray());
 		}
+	}
+
+	/// <summary>
+	/// The camera doesn't offer what the tab needs (no analytics, no OSD). Shown in grey as
+	/// "Not offered" rather than as a failure, and the camera is skipped by Apply.
+	/// </summary>
+	public sealed class NotOfferedException : Exception {
+		public NotOfferedException(string message) : base(message) { }
 	}
 
 	/// <summary>Some of a row's values could be read and some could not.</summary>

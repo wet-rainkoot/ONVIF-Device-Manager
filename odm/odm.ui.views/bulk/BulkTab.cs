@@ -50,6 +50,8 @@ namespace odm.ui.bulk {
 			DockPanel.SetDock(actions, Dock.Right);
 			applyButton = new Button { Content = category.ApplyLabel, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), FontWeight = FontWeights.SemiBold };
 			applyButton.Click += (s, e) => Apply();
+			if (!category.CanApply)
+				applyButton.Visibility = Visibility.Collapsed;
 			reloadButton = new Button { Content = "Reload", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Read the values from the cameras again" };
 			reloadButton.Click += (s, e) => Reload();
 			var selectFailed = new Button { Content = "Select failed", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Select only the cameras whose last action on this tab failed, to try them again" };
@@ -64,7 +66,7 @@ namespace odm.ui.bulk {
 			actions.Children.Add(summary);
 			bottom.Children.Add(actions);
 
-			var editorBox = new GroupBox { Header = "Change the selected cameras", Padding = new Thickness(6), Content = category.CreateEditor() };
+			var editorBox = new GroupBox { Header = category.EditorHeader, Padding = new Thickness(6), Content = category.CreateEditor() };
 			bottom.Children.Add(editorBox);
 			Children.Add(bottom);
 
@@ -176,7 +178,16 @@ namespace odm.ui.bulk {
 				Action<Exception> finished = err => {
 					if (err == null) {
 						row.IsLoaded = true;
-						if (!keepStatus) row.SetIdle();
+						row.NotOffered = false;
+						if (!keepStatus) {
+							var note = category.StatusAfterLoad(row);
+							if (note == null) row.SetIdle();
+							else row.SetNote(note);
+						}
+					} else if (err is NotOfferedException) {
+						row.IsLoaded = false;
+						row.NotOffered = true;
+						row.SetOffline("Not offered: " + err.Message);
 					} else if (err is PartialLoadException) {
 						row.IsLoaded = true;
 						if (!keepStatus) row.SetWarning(Bulk.Describe(err));
@@ -203,7 +214,14 @@ namespace odm.ui.bulk {
 			grid.CommitEdit(DataGridEditingUnit.Row, true);
 			if (applying) return;
 			var owner = Window.GetWindow(this);
-			var targets = rows.Where(r => r.Camera.IsSelected && r.Camera.CanWork).ToList();
+			var targets = rows.Where(r => r.Camera.IsSelected && r.Camera.CanWork && !r.NotOffered).ToList();
+			int skipped = rows.Count(r => r.Camera.IsSelected && r.Camera.CanWork && r.NotOffered);
+			if (targets.Count == 0 && skipped > 0) {
+				MessageBox.Show(owner,
+					"None of the selected cameras offer this over ONVIF (see the Status column).",
+					category.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+				return;
+			}
 			if (targets.Count == 0) {
 				MessageBox.Show(owner,
 					"Tick the cameras to change in the Select column first, or use the selection bar at the top.",
@@ -215,8 +233,9 @@ namespace odm.ui.bulk {
 				MessageBox.Show(owner, problem, category.Title, MessageBoxButton.OK, MessageBoxImage.Warning);
 				return;
 			}
-			var question = string.Format("{0}.\n\nSelected: {1} camera{2}. Continue?",
-				Capitalize(category.Describe()), targets.Count, targets.Count == 1 ? "" : "s");
+			var question = string.Format("{0}.\n\nSelected: {1} camera{2}.{3} Continue?",
+				Capitalize(category.Describe()), targets.Count, targets.Count == 1 ? "" : "s",
+				skipped > 0 ? string.Format(" {0} other selected camera{1} don't offer this and will be skipped.", skipped, skipped == 1 ? "" : "s") : "");
 			var answer = MessageBox.Show(owner, question, category.Title, MessageBoxButton.YesNo,
 				category.IsDisruptive ? MessageBoxImage.Warning : MessageBoxImage.Question);
 			if (answer != MessageBoxResult.Yes) return;

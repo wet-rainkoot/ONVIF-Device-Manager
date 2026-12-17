@@ -279,6 +279,8 @@ namespace odm.ui.viewModels {
 			}
 			if (devcap.imaging != null && devcap.imaging.xAddr != null && devcap.imaging.xAddr != string.Empty)
 				Buttons.Add(new ImagingButton(container.Resolve<EventAggregator>(), session, videoSource.token, profile, curAccount, dataProcInfo));
+			if (profile.videoSourceConfiguration != null)
+				Buttons.Add(new OsdButton(container.Resolve<EventAggregator>(), session, videoSource.token, profile, curAccount, dataProcInfo));
 
 			if (profile.videoEncoderConfiguration != null) {
 				if (profile.videoAnalyticsConfiguration != null && devcap.analytics != null && devcap.analytics.analyticsModuleSupport)

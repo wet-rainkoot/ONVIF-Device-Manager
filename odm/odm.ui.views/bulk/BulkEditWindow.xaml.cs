@@ -31,26 +31,47 @@ namespace odm.ui.bulk {
 			return win.NeedsDeviceListRefresh;
 		}
 
-		public BulkEditWindow(IEnumerable<DeviceDescriptionHolder> devices) {
-			InitializeComponent();
+		/// <summary>
+		/// Opens one tab for one camera, already selected, without the selection bar: a page
+		/// for a single camera, such as its channel's OSD.
+		/// </summary>
+		public static bool ShowSingle(BulkCamera camera, BulkCategory category, string title, Window owner) {
+			var win = new BulkEditWindow(new[] { camera }, new List<BulkCategory> { category });
+			win.Title = title;
+			win.Width = 1000;
+			win.Height = 560;
+			win.selectionBar.Visibility = Visibility.Collapsed;
+			camera.IsSelected = true;
+			if (owner != null && owner.IsVisible)
+				win.Owner = owner;
+			win.ShowDialog();
+			return win.NeedsDeviceListRefresh;
+		}
 
-			cameras = devices
-				.Where(d => d != null)
-				.Select(d => new BulkCamera(d))
-				.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-				.ToList();
-			foreach (var camera in cameras)
-				camera.PropertyChanged += Camera_PropertyChanged;
-
-			categories = new List<BulkCategory> {
+		public BulkEditWindow(IEnumerable<DeviceDescriptionHolder> devices)
+			: this(devices.Where(d => d != null).Select(d => new BulkCamera(d)), new List<BulkCategory> {
+				new CapabilitiesCategory(),
 				new IdentificationCategory(),
 				new DateTimeCategory(),
 				new NetworkCategory(),
 				new UsersCategory(),
 				new VideoStreamingCategory(),
 				new ImagingCategory(),
+				new MotionCategory(),
+				new OsdCategory(),
 				new MaintenanceCategory()
-			};
+			}) { }
+
+		BulkEditWindow(IEnumerable<BulkCamera> cameraList, List<BulkCategory> categoryList) {
+			InitializeComponent();
+
+			cameras = cameraList
+				.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+				.ToList();
+			foreach (var camera in cameras)
+				camera.PropertyChanged += Camera_PropertyChanged;
+
+			categories = categoryList;
 			foreach (var category in categories) {
 				var tab = new BulkTab(category, cameras, queue);
 				tabs.Items.Add(new TabItem { Header = category.Title, Content = tab });
