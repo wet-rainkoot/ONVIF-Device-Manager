@@ -14,6 +14,12 @@ namespace odm.ui.views
         public abstract void Update(VAEntitySnapshot snapshot, Func<double, double> scaleX, Func<double, double> scaleY);
 
         public DateTime LastUpdated { get; private set; }
+
+        /// <summary>
+        /// False for entities whose source only reports changes (an alarm's on/off state):
+        /// they must not be removed for going without updates.
+        /// </summary>
+        public virtual bool Expires { get { return true; } }
         public event EventHandler Updated;
         protected void FireUpdated()
         {
@@ -67,10 +73,11 @@ namespace odm.ui.views
         private void gcTimer_Tick(object sender, EventArgs e)
         {
             //remove hanging entities (those which hasn't received Deleted event)
-            for (int i = 0; i < this.Entities.Count; ++i)
+            //(backwards, so removing one doesn't skip the next)
+            for (int i = this.Entities.Count - 1; i >= 0; --i)
             {
                 var entity = this.Entities[i];
-                if ((DateTime.Now - entity.LastUpdated) > TimeSpan.FromSeconds(maxTime_secs))
+                if (entity.Expires && (DateTime.Now - entity.LastUpdated) > TimeSpan.FromSeconds(maxTime_secs))
                 {
                     this.Entities.RemoveAt(i);
                 }

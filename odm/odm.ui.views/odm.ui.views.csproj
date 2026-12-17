@@ -324,6 +324,7 @@
     <Compile Include="views\Metadata\MetadataProcessor.cs" />
     <Compile Include="views\Metadata\MotionAlarmMetadataProcessor.cs" />
     <Compile Include="views\Metadata\SceneMetadataProcessor.cs" />
+    <Compile Include="views\Metadata\StandardMotionMetadataProcessor.cs" />
     <Compile Include="views\Metadata\TamperingDeterctorAlarmMetadataProcessor.cs" />
     <Compile Include="views\Metadata\TripwireAlarmMetadataProcessor.cs" />
     <Compile Include="views\Metadata\LoiteringAlarmMetadataProcessor.cs" />

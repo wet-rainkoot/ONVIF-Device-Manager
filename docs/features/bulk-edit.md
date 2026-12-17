@@ -31,16 +31,24 @@ The window is modal. When it closes after a change the device list only shows af
 
 | Tab | Shows | Changes |
 |---|---|---|
+| Capabilities | ONVIF profiles claimed (S, T, G, M…), services and versions, and for each feature whether its read call works: ✓, ✗ with the camera's reason, or — not offered | Nothing: read-only |
 | Identification | Name, location, firmware, serial, hardware, MAC, IP | Name and location, edited per cell, or one location for all |
 | Date & time | Time zone, DST, NTP/manual clock, camera time, clock offset from this PC, time servers | Time zone and DST; optionally set clocks to this PC's time, or switch to NTP with a given server |
 | Network | Hostname, IP addresses, MAC, DNS, time servers, ports, discovery mode | Hostname (per cell), DNS servers, time servers, discovery mode |
 | Users | The login ODM signs in with; every user on the camera | One user's password on all ticked cameras, creating the user where missing if asked |
 | Video streaming | Profile 1, 2 or 3: encoding, resolution, frame rate, bitrate, GOP, quality | Any of resolution, frame rate, bitrate, GOP, quality |
 | Imaging | Brightness, contrast, saturation, sharpness, IR cut filter, WDR, backlight compensation | Any of those |
+| Motion | The motion module or rule with a Sensitivity setting on profile 1 (e.g. `tt:CellMotionEngine`), and the motion rule's alarm delays | Sensitivity, alarm on/off delays |
+| OSD | Text overlay and position, date/time overlay, formats and position, other overlays, what the camera allows | Show each camera's name, one text, or per-cell text; show the date/time; remove either |
 | Maintenance | Firmware, hardware, serial | Reboot |
 
 Firmware upgrade and settings restore for many cameras already have their own windows (Batch
 upgrade and Batch restore, under Background tasks), so Maintenance doesn't repeat them.
+
+A camera that doesn't offer a tab's feature at all (no analytics configuration, no OSD over
+ONVIF) shows a grey **Not offered** status rather than a failure, and Apply skips it. Each
+channel's link list also has **On-screen display (OSD)**, which opens the OSD tab for just that
+camera and that channel's video source.
 
 ---
 
@@ -100,10 +108,16 @@ needs no locks.
 | `odm/odm.ui.views/bulk/BulkEditWindow.xaml(.cs)` | The window and selection bar |
 | `odm/odm.ui.views/bulk/*Category.cs` | One class per tab |
 | `odm/odm.ui.views/bulk/BulkFormat.cs`, `BulkForm.cs` | Display text and editor layout helpers |
-| `odm/odm.tests/BulkEditTests.cs` | Queue, call-combining and formatting tests |
+| `odm/odm.ui.views/bulk/BulkOnvif.cs` | Reading claimed profiles, service names, event topics and motion configs |
+| `odm/odm.tests/BulkEditTests.cs`, `OsdAndCapabilitiesTests.cs` | Queue, call-combining, formatting, OSD XML and capability parsing tests |
 
 To add a tab, subclass `BulkCategory` (columns, `Load`, editor, `PrepareApply`, `Describe`,
 `Apply`) and add it to the list in `BulkEditWindow`.
+
+---
+
+See also [osd.md](osd.md) for how the OSD calls are made, and
+[metadata-overlay.md](metadata-overlay.md) for drawing standard metadata on live video.
 
 ---
 
@@ -113,4 +127,7 @@ To add a tab, subclass `BulkCategory` (columns, `Load`, editor, `PrepareApply`, 
 - Video streaming uses the Media1 encoder calls, as the Video streaming page does. On cameras
   that expose H.265 only through Media2, rate settings are applied as H.264 settings, the same
   as on that page.
-- Imaging uses each camera's first video source.
+- Imaging uses each camera's first video source; Motion and OSD use profile 1 (the OSD link on a
+  channel uses that channel's video source).
+- The Motion tab changes settings the camera already has; it doesn't create a motion module or
+  rule on cameras that have none set up.
