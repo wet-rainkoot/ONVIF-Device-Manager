@@ -318,6 +318,10 @@
     <Compile Include="bulk\OsdCategory.cs" />
     <Compile Include="bulk\OsdRules.cs" />
     <Compile Include="bulk\NameCopy.cs" />
+    <Compile Include="bulk\OnvifProbe.cs" />
+    <Compile Include="bulk\ConnectionMonitor.cs" />
+    <Compile Include="bulk\ConnectionLog.cs" />
+    <Compile Include="bulk\ConnectionCheckWindow.cs" />
     <Compile Include="bulk\OsdEditorWindow.cs" />
     <Compile Include="bulk\MaintenanceCategory.cs" />
     <Compile Include="views\KeyValuePairsBlock.xaml.cs">

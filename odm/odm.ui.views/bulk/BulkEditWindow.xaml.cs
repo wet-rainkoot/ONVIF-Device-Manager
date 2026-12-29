@@ -70,6 +70,7 @@ namespace odm.ui.bulk {
 			btSelectAll.Click += (s, e) => { foreach (var c in cameras) c.IsSelected = true; };
 			btSelectNone.Click += (s, e) => { foreach (var c in cameras) c.IsSelected = false; };
 			btSelectMatching.Click += (s, e) => Bulk.Safely(this, Title, SelectMatching);
+			btConnectionCheck.Click += (s, e) => Bulk.Safely(this, Title, OpenConnectionCheck);
 			cbManufacturer.SelectionChanged += (s, e) => FillModels();
 			FillManufacturers();
 			UpdateSelectionSummary();
@@ -93,6 +94,20 @@ namespace odm.ui.bulk {
 				return categories.Any(c => c.NeedsDeviceListRefresh)
 					|| cameras.Any(c => c.StaleReason != null);
 			}
+		}
+
+		/// <summary>Where connection checks keep their logs.</summary>
+		public string CheckLogFolder = ConnectionLog.DefaultFolder;
+
+		/// <summary>In a window of its own that outlives this one, as it may run for days.</summary>
+		void OpenConnectionCheck() {
+			var ticked = cameras.Where(c => c.IsSelected && c.CanWork).ToList();
+			if (ticked.Count == 0) {
+				MessageBox.Show(this, "Tick the cameras to check in the Select column first.", "Connection check", MessageBoxButton.OK, MessageBoxImage.Information);
+				return;
+			}
+			new ConnectionCheckWindow(ticked.Select(c => new ConnectionCheckWindow.Target {
+				Name = c.Name, Address = c.Address, Device = c.Session.deviceUri, Login = c.Session.credentials }), CheckLogFolder).Show();
 		}
 
 		void LoadSelectedTab() {

@@ -49,6 +49,25 @@ namespace odm.tests
         string hostname = "IPC";
         int nextOsd = 10;
 
+        /// <summary>How far the camera's UTC is off, as when it wrongly shifts it for daylight saving.</summary>
+        public TimeSpan ClockOffset;
+        /// <summary>Its true local time minus UTC, when it reports local time.</summary>
+        public TimeSpan? LocalOffset;
+        public string TimeZoneText = "CST-8:00:00";
+        /// <summary>When set, ONVIF calls need "admin" and this password, stamped within 5 minutes of the camera's clock.</summary>
+        public string OnvifPassword;
+        public int LoginFailures;
+        public bool RenewWorks = true;
+        readonly HashSet<string> subscriptions = new HashSet<string>();
+        readonly Queue<string> motion = new Queue<string>();
+        int nextSubscription = 1;
+
+        public DateTime Clock { get { return DateTime.UtcNow + ClockOffset; } }
+        public int Subscriptions { get { lock (gate) return subscriptions.Count; } }
+        public void DropSubscriptions() { lock (gate) subscriptions.Clear(); }
+        public void Motion() { lock (gate) motion.Enqueue(Stamp(Clock)); }
+        static string Stamp(DateTime t) { return t.ToString("yyyy-MM-ddTHH:mm:ssZ"); }
+
         /// <summary>The ONVIF name can't be changed.</summary>
         public bool NameIsFixed;
 
@@ -114,21 +133,80 @@ namespace odm.tests
             if (context.Request.HttpMethod == "GET") { AnswerWeb(context); return; }
             string xml;
             using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) xml = reader.ReadToEnd();
-            var body = XDocument.Parse(xml).Root.Elements().First(e => e.Name.LocalName == "Body").Elements().First();
+            var envelope = XDocument.Parse(xml).Root;
+            var body = envelope.Elements().First(e => e.Name.LocalName == "Body").Elements().First();
             var request = new Request { Service = context.Request.Url.Segments.Last(), Operation = body.Name.LocalName, Body = body };
+            if (request.Operation == "PullMessages") Thread.Sleep(40);   // a long poll, shortened
             string reply;
+            string fault = NotSupported;
             lock (gate)
             {
                 requests.Add(request);
+                if (!Accepts(envelope, request.Operation))
+                {
+                    LoginFailures++;
+                    fault = NotSupported.Replace("ActionNotSupported", "NotAuthorized").Replace("Optional Action Not Implemented", "Sender not Authorized");
+                    reply = null;
+                }
+                else
+                {
                 bool media2 = request.Service == "media2_service";
-                reply = media2 ? (Media2Works ? Media2(request) : null) : Device(request) ?? Media1(request) ?? Imaging(request);
+                reply = media2 ? (Media2Works ? Media2(request) : null) : Device(request) ?? Media1(request) ?? Imaging(request) ?? Events(request, context.Request.Url.Query, ref fault);
+                }
             }
-            var bytes = Encoding.UTF8.GetBytes(string.Format(Envelope, reply ?? NotSupported));
+            var bytes = Encoding.UTF8.GetBytes(string.Format(Envelope, reply ?? fault));
             context.Response.StatusCode = reply != null ? 200 : 500;
             context.Response.ContentType = "application/soap+xml; charset=utf-8";
             context.Response.ContentLength64 = bytes.Length;
             context.Response.OutputStream.Write(bytes, 0, bytes.Length);
             context.Response.Close();
+        }
+
+        /// <summary>Checks a WS-Security login the way cameras do: password digest, and a time near their own.</summary>
+        bool Accepts(XElement envelope, string operation)
+        {
+            if (OnvifPassword == null || operation == "GetSystemDateAndTime" || operation == "GetServices") return true;
+            Func<string, string> field = n => (string)envelope.Descendants().FirstOrDefault(e => e.Name.LocalName == n) ?? "";
+            if (field("Username") != "admin") return false;
+            var created = field("Created");
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+            {
+                var digest = sha.ComputeHash(Convert.FromBase64String(field("Nonce")).Concat(Encoding.UTF8.GetBytes(created + OnvifPassword)).ToArray());
+                if (Convert.ToBase64String(digest) != field("Password")) return false;
+            }
+            return (DateTime.Parse(created, null, System.Globalization.DateTimeStyles.AdjustToUniversal) - Clock).Duration() < TimeSpan.FromMinutes(5);
+        }
+
+        const string Wsa = " xmlns:wsa='http://www.w3.org/2005/08/addressing' xmlns:wsnt='http://docs.oasis-open.org/wsn/b-2' xmlns:tev='http://www.onvif.org/ver10/events/wsdl'";
+
+        string Events(Request r, string query, ref string fault)
+        {
+            var seconds = System.Text.RegularExpressions.Regex.Match(Arg(r, "InitialTerminationTime") ?? Arg(r, "TerminationTime") ?? "PT60S", "[0-9]+").Value;
+            var times = "<wsnt:CurrentTime>" + Stamp(Clock) + "</wsnt:CurrentTime><wsnt:TerminationTime>" + Stamp(Clock.AddSeconds(int.Parse(seconds))) + "</wsnt:TerminationTime>";
+            if (r.Operation == "CreatePullPointSubscription")
+            {
+                var id = "?id=" + nextSubscription++;
+                subscriptions.Add(id);
+                return "<tev:CreatePullPointSubscriptionResponse" + Wsa + "><tev:SubscriptionReference><wsa:Address>" + new Uri(DeviceUri, "event_service" + id) +
+                    "</wsa:Address></tev:SubscriptionReference>" + times + "</tev:CreatePullPointSubscriptionResponse>";
+            }
+            if (r.Service != "event_service") return null;
+            if (!subscriptions.Contains(query))
+            {
+                fault = NotSupported.Replace("ActionNotSupported", "InvalidArgVal").Replace("Optional Action Not Implemented", "The subscription does not exist");
+                return null;
+            }
+            switch (r.Operation)
+            {
+                case "PullMessages":
+                    var messages = motion.Select(at => "<wsnt:NotificationMessage><wsnt:Topic Dialect='x'>tns1:VideoSource/MotionAlarm</wsnt:Topic><wsnt:Message><tt:Message UtcTime='" + at +
+                        "' PropertyOperation='Changed'><tt:Data><tt:SimpleItem Name='State' Value='true'/></tt:Data></tt:Message></wsnt:Message></wsnt:NotificationMessage>").ToArray();
+                    motion.Clear();
+                    return "<tev:PullMessagesResponse" + Wsa + ">" + times.Replace("wsnt:", "tev:") + string.Concat(messages) + "</tev:PullMessagesResponse>";
+                case "Renew": return RenewWorks ? "<wsnt:RenewResponse" + Wsa + ">" + times + "</wsnt:RenewResponse>" : null;
+                case "Unsubscribe": subscriptions.Remove(query); return "<wsnt:UnsubscribeResponse" + Wsa + "/>";
+                default: return null;
+            }
         }
 
         // --- the web API of Dahua-based cameras ---
@@ -197,14 +275,17 @@ namespace odm.tests
             switch (r.Operation)
             {
                 case "GetSystemDateAndTime":
-                    var t = DateTime.UtcNow;
+                    var t = Clock;
+                    var l = LocalOffset != null ? t + LocalOffset.Value : t;
                     return "<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>NTP</tt:DateTimeType><tt:DaylightSavings>false</tt:DaylightSavings>" +
-                        "<tt:TimeZone><tt:TZ>CST-8:00:00</tt:TZ></tt:TimeZone><tt:UTCDateTime><tt:Time><tt:Hour>" + t.Hour + "</tt:Hour><tt:Minute>" + t.Minute + "</tt:Minute><tt:Second>" + t.Second +
+                        "<tt:TimeZone><tt:TZ>" + TimeZoneText + "</tt:TZ></tt:TimeZone><tt:UTCDateTime><tt:Time><tt:Hour>" + t.Hour + "</tt:Hour><tt:Minute>" + t.Minute + "</tt:Minute><tt:Second>" + t.Second +
                         "</tt:Second></tt:Time><tt:Date><tt:Year>" + t.Year + "</tt:Year><tt:Month>" + t.Month + "</tt:Month><tt:Day>" + t.Day + "</tt:Day></tt:Date></tt:UTCDateTime>" +
+                        (LocalOffset == null ? "" : "<tt:LocalDateTime><tt:Time><tt:Hour>" + l.Hour + "</tt:Hour><tt:Minute>" + l.Minute + "</tt:Minute><tt:Second>" + l.Second +
+                        "</tt:Second></tt:Time><tt:Date><tt:Year>" + l.Year + "</tt:Year><tt:Month>" + l.Month + "</tt:Month><tt:Day>" + l.Day + "</tt:Day></tt:Date></tt:LocalDateTime>") +
                         "</tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>";
                 case "GetServices":
                     return "<tds:GetServicesResponse>" + Service("ver10/device", "device_service") + Service("ver10/media", "media_service") +
-                        Service("ver20/media", "media2_service") + Service("ver20/imaging", "imaging_service") + "</tds:GetServicesResponse>";
+                        Service("ver20/media", "media2_service") + Service("ver20/imaging", "imaging_service") + Service("ver10/events", "event_service") + "</tds:GetServicesResponse>";
                 case "GetDeviceInformation":
                     return "<tds:GetDeviceInformationResponse><tds:Manufacturer>General</tds:Manufacturer><tds:Model>IPC-Color4K-T</tds:Model>" +
                         "<tds:FirmwareVersion>2.860</tds:FirmwareVersion><tds:SerialNumber>ABC123</tds:SerialNumber><tds:HardwareId>1.00</tds:HardwareId></tds:GetDeviceInformationResponse>";

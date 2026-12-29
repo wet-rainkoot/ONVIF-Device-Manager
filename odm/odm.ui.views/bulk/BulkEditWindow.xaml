@@ -20,6 +20,8 @@
             <ComboBox x:Name="cbModel" MinWidth="150" Margin="0,2,4,2"/>
             <Button x:Name="btSelectMatching" Content="Select only these" Padding="8,0" Margin="0,2,18,2"
                     ToolTip="Tick exactly the connected cameras of this manufacturer and model"/>
+            <Button x:Name="btConnectionCheck" Content="Connection check…" Padding="8,0" Margin="0,2,18,2"
+                    ToolTip="Stay connected to the ticked cameras the way recording software does, and log clock, login and event problems"/>
             <TextBlock x:Name="selectionSummary" VerticalAlignment="Center" Foreground="DimGray"/>
         </WrapPanel>
         <TabControl x:Name="tabs"/>

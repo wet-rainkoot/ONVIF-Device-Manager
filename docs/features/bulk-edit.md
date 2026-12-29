@@ -33,6 +33,8 @@ The window is modal. When it closes after a change the device list only shows af
   shows on its video, often the only name a person chose. The prompt lists what each camera would
   be called. See "Copying the OSD text to names" below.
 - **Select failed** ticks just the cameras whose last action failed, to retry them.
+- **Connection check…** (selection bar) watches the ticked cameras for clock, login and event
+  problems; see [connection-check.md](connection-check.md).
 - **Copy table** copies every row with headers, to paste into a spreadsheet.
 
 | Tab | Shows | Changes |

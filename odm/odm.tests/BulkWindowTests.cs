@@ -298,6 +298,61 @@ namespace odm.tests
                 });
         }
 
+        static string TempFolder() { return Path.Combine(Path.GetTempPath(), "odm-check-" + Guid.NewGuid().ToString("N")); }
+
+        [TestMethod]
+        public void ConnectionCheck_ShowsWhichCameraHasAClockProblem_AndLogsIt()
+        {
+            using (var healthy = new FakeCamera { OnvifPassword = "right", TimeZoneText = "CST6CDT,M3.2.0,M11.1.0" })
+            using (var shifted = new FakeCamera { OnvifPassword = "right", ClockOffset = TimeSpan.FromHours(1), LocalOffset = TimeSpan.FromHours(-6),
+                TimeZoneText = "GMT-06:00PDT,M3.2.0/02:00:00,M11.1.0/02:00:00" })
+                OnUiThread(() =>
+                {
+                    var login = new System.Net.NetworkCredential("admin", "right");
+                    var window = new ConnectionCheckWindow(new[] {
+                        new ConnectionCheckWindow.Target { Name = "Street-Cul", Address = "192.168.193.202", Device = healthy.DeviceUri, Login = login },
+                        new ConnectionCheckWindow.Target { Name = "Attic-NW", Address = "192.168.193.203", Device = shifted.DeviceUri, Login = login } },
+                        TempFolder(), ConnectionCheckTests.Fast());
+                    window.Show();
+                    WaitUntil(() => window.Rows[0].Status == "Connected" && window.Rows[1].Login == "Refused: clock", "both cameras' results");
+                    healthy.Motion();
+                    WaitUntil(() => window.Rows[0].Events.StartsWith("1 (1 motion)"), "motion");
+                    Assert.IsFalse(window.Rows[0].IsProblem);
+                    Assert.IsTrue(window.Rows[1].IsProblem);
+                    StringAssert.Contains(window.Rows[1].Finding, "12 h 0 min off");
+                    Assert.IsTrue(window.Lines.Any(l => l.What == "Login refused because of the clock"));
+                    Screenshot(window, "connection-check");
+
+                    var path = window.LogPath;
+                    window.Confirm = question => false;
+                    window.Close();
+                    Assert.IsTrue(window.IsRunning, "No keeps it running");
+                    window.Confirm = question => true;
+                    window.Close();
+                    WaitUntil(() => { try { return File.ReadAllLines(path).Count(l => l.Contains("Check stopped")) == 2; } catch (IOException) { return false; } }, "the log to finish");
+                    Directory.Delete(Path.GetDirectoryName(path), true);
+                });
+        }
+
+        [TestMethod]
+        public void ConnectionCheckButton_OpensForTheTickedCamera_AndOutlivesTheBulkWindow()
+        {
+            using (var camera = new FakeCamera())
+                OnUiThread(() =>
+                {
+                    var window = Open(camera);
+                    window.CheckLogFolder = TempFolder();
+                    Show(window, "Capabilities").Rows.First(r => r.Camera.IsConnected).Camera.IsSelected = true;
+                    Find<Button>(window).Single(b => (string)b.Content == "Connection check…").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Pump();
+                    var check = PresentationSource.CurrentSources.OfType<PresentationSource>().Select(s => s.RootVisual).OfType<ConnectionCheckWindow>().Single();
+                    window.Close();
+                    WaitUntil(() => check.Rows.Single().Status == "Connected", "the check to connect");
+                    check.Confirm = question => true;
+                    check.Close();
+                });
+        }
+
         [TestMethod]
         public void OverlayEditor_ListsEveryOverlay_ChangesAddsAndMoves()
         {
