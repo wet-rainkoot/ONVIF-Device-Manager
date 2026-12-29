@@ -243,7 +243,7 @@ namespace odm.ui.bulk {
 		public virtual bool CanApply { get { return true; } }
 
 		/// <summary>Heading of the box under the grid.</summary>
-		public virtual string EditorHeader { get { return "Change the selected cameras"; } }
+		public virtual string EditorHeader { get { return "Change every selected (ticked) camera"; } }
 
 		/// <summary>
 		/// Checks the editor before anything is sent. Returns a message for the user when

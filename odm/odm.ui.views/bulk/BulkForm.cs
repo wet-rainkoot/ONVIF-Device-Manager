@@ -27,6 +27,8 @@ namespace odm.ui.bulk {
 			var fe = control as FrameworkElement;
 			if (fe != null && fe.Margin == default(Thickness))
 				fe.Margin = new Thickness(0, 3, 0, 3);
+			if (fe != null && !double.IsNaN(fe.Width))
+				fe.HorizontalAlignment = HorizontalAlignment.Left;	// else a fixed-width control is centred
 			Grid.SetRow(control, r);
 			Grid.SetColumn(control, 1);
 			grid.Children.Add(control);

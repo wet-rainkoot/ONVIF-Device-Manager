@@ -101,6 +101,7 @@ namespace odm.ui.bulk {
 				ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader,
 				GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
 				HorizontalGridLinesBrush = Brushes.Gainsboro,
+				FrozenColumnCount = 3,	// the tick box, name and address stay in view when scrolling
 				ItemsSource = rows
 			};
 
@@ -119,9 +120,19 @@ namespace odm.ui.bulk {
 
 			g.Columns.Add(TextColumn(new BulkColumn("Camera", "Camera.Name", 150)));
 			g.Columns.Add(TextColumn(new BulkColumn("Address", "Camera.Address", 110)));
+			// Next to the camera, so what a save or an apply did is in view on every tab.
+			var status = TextColumn(new BulkColumn("Status", "Status", 200));
+			var style = new Style(typeof(TextBlock));
+			style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding("Status")));
+			style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+			AddStateColor(style, RowState.Ok, Brushes.DarkGreen);
+			AddStateColor(style, RowState.Warning, Brushes.DarkOrange);
+			AddStateColor(style, RowState.Failed, Brushes.Firebrick);
+			AddStateColor(style, RowState.Busy, Brushes.Gray);
+			AddStateColor(style, RowState.Offline, Brushes.Gray);
+			status.ElementStyle = style;
+			g.Columns.Add(status);
 			g.Columns.Add(TextColumn(new BulkColumn("Model", "Camera.Model", 110)));
-			foreach (var c in category.Columns)
-				g.Columns.Add(TextColumn(c));
 			if (category.RowActionLabel != null) {
 				var button = new FrameworkElementFactory(typeof(Button));
 				button.SetValue(ContentControl.ContentProperty, category.RowActionLabel);
@@ -133,6 +144,8 @@ namespace odm.ui.bulk {
 				}));
 				g.Columns.Add(new DataGridTemplateColumn { Header = string.Empty, CellTemplate = new DataTemplate { VisualTree = button } });
 			}
+			foreach (var c in category.Columns)
+				g.Columns.Add(TextColumn(c));
 			g.BeginningEdit += (s, e) => {
 				var row = e.Row.Item as BulkRow;
 				e.Cancel = row == null || !row.IsLoaded || row.Pending > 0 || !row.Camera.CanWork;
@@ -149,17 +162,6 @@ namespace odm.ui.bulk {
 				}), DispatcherPriority.Input);
 			};
 
-			var status = TextColumn(new BulkColumn("Status", "Status", 260));
-			var style = new Style(typeof(TextBlock));
-			style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding("Status")));
-			style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-			AddStateColor(style, RowState.Ok, Brushes.DarkGreen);
-			AddStateColor(style, RowState.Warning, Brushes.DarkOrange);
-			AddStateColor(style, RowState.Failed, Brushes.Firebrick);
-			AddStateColor(style, RowState.Busy, Brushes.Gray);
-			AddStateColor(style, RowState.Offline, Brushes.Gray);
-			status.ElementStyle = style;
-			g.Columns.Add(status);
 			return g;
 		}
 

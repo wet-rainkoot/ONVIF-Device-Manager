@@ -211,7 +211,8 @@ namespace odm.tests
                     var outside = Find<Button>(window).First(b => (string)b.Content == "All");
                     outside.Focus();
                     Pump();
-                    Console.WriteLine("window active: " + window.IsActive);
+                    var folder = Environment.GetEnvironmentVariable("ODM_SCREENSHOTS");
+                    if (!string.IsNullOrEmpty(folder)) File.WriteAllText(Path.Combine(folder, "window-active.txt"), window.IsActive.ToString());
                     if (window.IsActive)    // no desktop focus, nothing to leave
                     {
                         WaitUntil(() => row.Pending == 0 && camera.Hostname == "gate-2", "leaving the grid to save");
@@ -243,9 +244,9 @@ namespace odm.tests
                     var tab = Show(window, "Video streaming");
                     Find<TextBox>(tab).ElementAt(2).Text = "4096";
                     Assert.AreEqual("set bitrate 4096 kbps on profile 1 -> Applied", Apply(tab));
-                    var encoder = camera.EncoderState("enc0").ToString();
-                    StringAssert.Contains(encoder, "<tt:Encoding>H265</tt:Encoding>");
-                    StringAssert.Contains(encoder, "<tt:BitrateLimit>4096</tt:BitrateLimit>");
+                    var encoder = onvif.services.Media2Video.ParseConfiguration(camera.EncoderState("enc0"));
+                    Assert.AreEqual(onvif.services.VideoEncoding.h265, encoder.encoding);
+                    Assert.AreEqual(4096, encoder.rateControl.bitrateLimit);
 
                     tab = Show(window, "OSD");
                     var choices = Find<ComboBox>(tab).ToList();
