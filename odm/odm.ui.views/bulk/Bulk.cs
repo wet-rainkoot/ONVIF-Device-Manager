@@ -29,17 +29,6 @@ namespace odm.ui.bulk {
 	/// selection made on one tab holds on the others.
 	/// </summary>
 	public sealed class BulkCamera : Notifier {
-		/// <summary>A camera known only by its session (a page opened from one camera's channel).</summary>
-		public BulkCamera(INvtSession session, string name) {
-			Session = session;
-			Address = session != null && session.deviceUri != null ? session.deviceUri.Host : string.Empty;
-			Name = string.IsNullOrEmpty(name) ? Address : name;
-			Manufacturer = Model = Firmware = string.Empty;
-			Login = session == null ? string.Empty
-				: session.credentials == null || string.IsNullOrEmpty(session.credentials.UserName) ? "(anonymous)"
-				: session.credentials.UserName;
-		}
-
 		public BulkCamera(DeviceDescriptionHolder device) {
 			Device = device;
 			Session = device.session;
@@ -107,6 +96,8 @@ namespace odm.ui.bulk {
 
 		public BulkCamera Camera { get; private set; }
 		public bool IsLoaded { get; set; }
+		/// <summary>Reads and saves in progress. A cell can't be edited meanwhile: the reply would overwrite it.</summary>
+		public int Pending { get; set; }
 		/// <summary>Set when loading found the camera doesn't offer this tab's feature.</summary>
 		public bool NotOffered { get; set; }
 
@@ -204,7 +195,7 @@ namespace odm.ui.bulk {
 		public string Path { get; private set; }
 		/// <summary>Pixels; 0 sizes the column to its content.</summary>
 		public double Width { get; private set; }
-		/// <summary>Editable in the grid; the tab writes the edited value on Apply.</summary>
+		/// <summary>Editable in the grid; an edited cell is saved to its own camera at once (SaveCell).</summary>
 		public bool Editable { get; private set; }
 	}
 
@@ -225,6 +216,23 @@ namespace odm.ui.bulk {
 
 		/// <summary>Text for the Status column after a successful read; null leaves it empty.</summary>
 		public virtual string StatusAfterLoad(BulkRow row) { return null; }
+
+		/// <summary>Checks a cell's new text. Returns why it can't be saved, or null to save it.</summary>
+		public virtual string CheckCell(BulkRow row, string path, string text) { return null; }
+
+		/// <summary>
+		/// Saves one edited cell to its own camera, whether or not the camera is ticked. The
+		/// controls under the grid are how a change goes to every ticked camera.
+		/// </summary>
+		public virtual IDisposable SaveCell(BulkRow row, string path, string text, Action<string, Exception> done) {
+			throw new NotSupportedException();
+		}
+
+		/// <summary>Label of a button on every row, or null for none.</summary>
+		public virtual string RowActionLabel { get { return null; } }
+
+		/// <summary>The row's button was pressed. Returns true to read the row again.</summary>
+		public virtual bool RunRowAction(BulkRow row, Window owner) { return false; }
 
 		/// <summary>The controls under the grid that say what to change.</summary>
 		public abstract FrameworkElement CreateEditor();

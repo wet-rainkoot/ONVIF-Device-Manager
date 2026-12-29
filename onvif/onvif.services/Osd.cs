@@ -12,8 +12,7 @@ namespace onvif.services {
 	// --- On-screen display (OSD) -------------------------------------------------------
 	// ODM's generated Media proxies predate the ONVIF OSD operations (GetOSDs, GetOSDOptions,
 	// SetOSD, CreateOSD, DeleteOSD), which exist in both Media1 (ver10/media/wsdl) and Media2
-	// (ver20/media/wsdl) with the same tt:OSDConfiguration type. Like the Media2 proxy above,
-	// they are sent as hand-built SOAP bodies over IOnvifRawPort and the replies parsed with
+	// (ver20/media/wsdl) with the same tt:OSDConfiguration type. They are sent as hand-built SOAP bodies over IOnvifRawPort and the replies parsed with
 	// LINQ to XML, matching elements by local name so vendor namespace slips don't break them.
 
 	/// <summary>
@@ -43,6 +42,8 @@ namespace onvif.services {
 		public string Type;
 		/// <summary>UpperLeft, UpperRight, LowerLeft, LowerRight or Custom.</summary>
 		public string Position;
+		/// <summary>Where a Custom position is: x from -1 (left) to 1 (right), y from -1 (bottom) to 1 (top).</summary>
+		public double? X, Y;
 		/// <summary>Plain, Date, Time or DateAndTime; null for image OSDs.</summary>
 		public string TextType;
 		public string PlainText;
@@ -54,6 +55,8 @@ namespace onvif.services {
 		/// positions and vendor extensions ODM doesn't model are sent back unchanged.
 		/// </summary>
 		public XElement Source;
+
+		public OsdConfig Copy() { return (OsdConfig)MemberwiseClone(); }
 
 		public bool IsText { get { return string.Equals(Type, "Text", StringComparison.OrdinalIgnoreCase); } }
 		public bool IsPlainText { get { return IsText && string.Equals(TextType, "Plain", StringComparison.OrdinalIgnoreCase); } }
@@ -134,9 +137,13 @@ namespace onvif.services {
 
 			var position = Child(e, "Position") ?? Insert(e, new XElement(tt + "Position"), OsdOrder);
 			SetChild(position, "Type", osd.Position ?? "UpperLeft", PositionOrder);
+			var pos = Child(position, "Pos");
 			if (!string.Equals(osd.Position, "Custom", StringComparison.OrdinalIgnoreCase)) {
-				var pos = Child(position, "Pos");
 				if (pos != null) pos.Remove();
+			} else if (osd.X != null && osd.Y != null) {
+				if (pos == null) pos = Insert(position, new XElement(tt + "Pos"), PositionOrder);
+				pos.SetAttributeValue("x", osd.X.Value.ToString("0.######", CultureInfo.InvariantCulture));
+				pos.SetAttributeValue("y", osd.Y.Value.ToString("0.######", CultureInfo.InvariantCulture));
 			}
 
 			if (osd.IsText) {
@@ -193,6 +200,12 @@ namespace onvif.services {
 			return s != null && int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : (int?)null;
 		}
 
+		static double? DoubleAttr(XElement e, string name) {
+			var a = e == null ? null : e.Attributes().FirstOrDefault(x => x.Name.LocalName == name);
+			double v;
+			return a != null && double.TryParse(a.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : (double?)null;
+		}
+
 		static int? IntAttr(XElement e, string name) {
 			if (e == null) return null;
 			var a = e.Attributes().FirstOrDefault(x => x.Name.LocalName == name);
@@ -207,12 +220,15 @@ namespace onvif.services {
 		public static OsdConfig ParseOsd(XElement e) {
 			var tokenAttr = e.Attributes().FirstOrDefault(a => a.Name.LocalName == "token");
 			var position = Child(e, "Position");
+			var pos = position != null ? Child(position, "Pos") : null;
 			var text = Child(e, "TextString");
 			return new OsdConfig {
 				Token = tokenAttr != null ? tokenAttr.Value : null,
 				VideoSourceConfigurationToken = Text(e, "VideoSourceConfigurationToken"),
 				Type = Text(e, "Type"),
 				Position = Text(position, "Type"),
+				X = DoubleAttr(pos, "x"),
+				Y = DoubleAttr(pos, "y"),
 				TextType = Text(text, "Type"),
 				PlainText = text == null || Child(text, "PlainText") == null ? null : Child(text, "PlainText").Value,
 				DateFormat = Text(text, "DateFormat"),

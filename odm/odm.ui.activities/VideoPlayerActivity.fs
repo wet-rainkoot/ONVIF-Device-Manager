@@ -39,12 +39,7 @@ namespace odm.ui.activities
                         else
                             return! session.GetProfile(model.profileToken)
                     }
-                    let encoderResolution = 
-                        let vec = profile.videoEncoderConfiguration
-                        if vec |> NotNull then
-                            vec.resolution
-                        else
-                            null
+                    let encoderResolution = Media2Video.DisplaySize(profile)
 
                     let! mediaUri = session.GetStreamUri(model.streamSetup, model.profileToken)
                     if VideoPlayerActivity.IsRtspsUri mediaUri.uri then

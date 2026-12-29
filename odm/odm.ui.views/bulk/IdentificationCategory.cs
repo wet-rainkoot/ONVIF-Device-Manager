@@ -37,9 +37,9 @@ namespace odm.ui.bulk {
 		public override string Title { get { return "Identification"; } }
 		public override string Hint {
 			get {
-				return "Name and location as the cameras report them. Edit the Name or Location cells to rename " +
-					"cameras one by one, or enter one location below for every selected camera. New names show " +
-					"in the device list after it refreshes.";
+				return "Name and location as the cameras report them. Double-click a Name or Location cell to change that " +
+					"camera; it saves when you press Enter or leave the cell (Esc cancels). To give many cameras one " +
+					"location, use the box below. New names show in the device list after it refreshes.";
 			}
 		}
 
@@ -80,46 +80,43 @@ namespace odm.ui.bulk {
 		}
 
 		public override FrameworkElement CreateEditor() {
-			bulkLocation = BulkForm.Text(260, "Leave empty to keep the Location column as it is");
+			bulkLocation = BulkForm.Text(260);
 			return new BulkForm()
 				.Row("Location for all selected", bulkLocation)
-				.Note("Leave it empty to write the Name and Location columns as edited in the grid. " +
-					"Only cameras whose name or location actually changes are written.")
+				.Note("Goes to every ticked camera. Names and single locations are edited in the grid instead.")
 				.Build();
 		}
 
 		string BulkLocation { get { return (bulkLocation.Text ?? string.Empty).Trim(); } }
 
 		public override string PrepareApply(IList<BulkRow> targets) {
-			bool anyChange = targets.Cast<Row>().Any(r => r.Model != null &&
-				(Clean(r.Name) != r.LoadedName || TargetLocation(r) != r.LoadedLocation));
-			if (!anyChange)
-				return "Nothing to change on the selected cameras. Edit a Name or Location cell, or enter a location for all of them.";
-			if (targets.Cast<Row>().Any(r => r.Model != null && Clean(r.Name).Length == 0))
-				return "A selected camera has an empty name. Every camera needs a name.";
-			return null;
+			return BulkLocation.Length > 0 ? null
+				: "Enter the location for the ticked cameras. Edited Name and Location cells are already saved.";
 		}
 
 		public override string Describe() {
-			return BulkLocation.Length > 0
-				? string.Format("write the edited names and set the location to \"{0}\"", BulkLocation)
-				: "write the edited names and locations";
+			return string.Format("set the location to \"{0}\"", BulkLocation);
 		}
 
-		static string Clean(string s) { return (s ?? string.Empty).Trim(); }
+		public override string CheckCell(BulkRow r, string path, string text) {
+			return path == "Name" && text.Length == 0 ? "every camera needs a name" : null;
+		}
 
-		string TargetLocation(Row r) {
-			return BulkLocation.Length > 0 ? BulkLocation : Clean(r.Location);
+		public override IDisposable SaveCell(BulkRow r, string path, string text, Action<string, Exception> done) {
+			var row = (Row)r;
+			return Write(row, path == "Name" ? text : row.LoadedName, path == "Location" ? text : row.LoadedLocation, done);
 		}
 
 		public override IDisposable Apply(BulkRow r, Action<string, Exception> done) {
 			var row = (Row)r;
+			return Write(row, row.LoadedName, BulkLocation, done);
+		}
+
+		IDisposable Write(Row row, string newName, string newLocation, Action<string, Exception> done) {
 			if (row.Model == null) {
 				done(null, new Exception("Not read yet. Press Reload, then try again."));
 				return null;
 			}
-			var newName = Clean(row.Name);
-			var newLocation = TargetLocation(row);
 			if (newName == row.LoadedName && newLocation == row.LoadedLocation) {
 				done("No change", null);
 				return null;

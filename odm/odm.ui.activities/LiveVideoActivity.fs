@@ -45,11 +45,8 @@ namespace odm.ui.activities
                 try
                     let session = ctx.Resolve<INvtSession>()
                     let! profile = session.GetProfile(profToken)
-                    let vec = 
-                        if profile.videoEncoderConfiguration |> NotNull then
-                            profile.videoEncoderConfiguration
-                        else
-                            failwith "the profile has no video encoder configuration"
+                    if profile.videoEncoderConfiguration |> IsNull then
+                        failwith "the profile has no video encoder configuration"
 
                     let videoSourceConfToken = if profile.videoSourceConfiguration |> NotNull then profile.videoSourceConfiguration.token else null
                     let videoAnalyticsConfToken = if profile.videoAnalyticsConfiguration |> NotNull then profile.videoAnalyticsConfiguration.token else null
@@ -59,7 +56,7 @@ namespace odm.ui.activities
                         profToken = profToken,
                         videoSourceConfToken = videoSourceConfToken,
                         videoAnalyticsConfToken = videoAnalyticsConfToken,
-                        encoderResolution = vec.resolution
+                        encoderResolution = Media2Video.DisplaySize(profile)
                     )
                     return this.ShowForm(model)
                 with err -> 
