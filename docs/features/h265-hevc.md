@@ -96,11 +96,29 @@ These types are hand-maintained (not auto-generated from WSDL). They follow the 
 
 ---
 
-## Media2 Detection Hack (Issue #21)
+## Encoder Settings over Media2
 
-Some cameras advertise H.265 profiles only via the ONVIF Media2 service (`GetVideoEncoderConfigurations` on `onvif10_media2`) rather than the Media1 service. A workaround was added in `NvtSession.fs` — `GetVideoEncoderConfigurationsMedia2` — that calls the Media2 endpoint when present.
+Media1 (`ver10/media`) has no H.265, so a camera set to H.265 can't describe its stream there.
+Two behaviours are known:
 
-Issue #21 tracks proper Media2 support as a follow-up sprint.
+- It reports `H264` (issue #21).
+- It returns a `VideoEncoderConfiguration` with little more than its token (Dahua-based cameras,
+  IC Realtime included). Deserialized, the missing encoding reads as the enum's default, `jpeg`,
+  and the resolution is null, which used to crash live video.
+
+`Media2Video.cs` builds and parses the Media2 calls; `NvtSession.fs` uses them:
+
+| Session call | Behaviour |
+|---|---|
+| `GetProfiles`, `GetProfile` | Completes empty records from Media2, matched by encoder token, else by profile token |
+| `GetVideoEncoderConfigurationOptions` | Adds the encodings Media1 leaves out |
+| `SetVideoEncoderConfiguration` | Sends H.265 over Media2, as the camera's own configuration with ODM's changes made to it; falls back to Media1 if Media2 refuses. Refuses to send a record the camera left empty, as that would switch it to JPEG |
+| `GetVideoEncoderConfigurationsMedia2` | Media2's records, for spotting H.265 that Media1 calls H264 |
+
+Media2 reads are limited to 8 seconds and, after a timeout, given up on for the session, so a
+camera that lists Media2 but never answers doesn't hold up its pages. Where no resolution is
+known at all, `Media2Video.DisplaySize` gives the player one (the video source's area, else
+1920x1080); it is never shown as a setting or written.
 
 ---
 
