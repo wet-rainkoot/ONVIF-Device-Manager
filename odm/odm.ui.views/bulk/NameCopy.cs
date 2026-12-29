@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reactive.Disposables;
 using System.Text;
 using System.Text.RegularExpressions;
 using odm.core;
@@ -50,21 +49,21 @@ namespace odm.ui.bulk {
 
 		/// <summary>Sets both names and reads them back. One failing doesn't stop the other.</summary>
 		public static IDisposable Apply(INvtSession session, string text, Action<string, Exception> done) {
-			var chain = new SerialDisposable();
 			var notes = new List<string>();
-			chain.Disposable = SetName(session, text, notes, nameError => {
-				chain.Disposable = SetHostname(session, Hostname(text), notes, hostError => {
-					if (nameError == null && hostError == null)
-						done("Names copied" + (notes.Count > 0 ? " (" + string.Join("; ", notes.ToArray()) + ")" : ""), null);
-					else if (nameError != null && hostError != null)
-						done(null, new Exception("neither name was changed: " + Bulk.Describe(nameError)));
-					else if (nameError != null)
-						done(null, new Exception("the hostname was copied, but not the ONVIF name: " + Bulk.Describe(nameError)));
-					else
-						done(null, new Exception("the ONVIF name was copied, but not the hostname: " + Bulk.Describe(hostError)));
-				});
+			Exception nameError = null, hostError = null;
+			return Bulk.Sequence(_ => {
+				if (nameError == null && hostError == null)
+					done("Names copied" + (notes.Count > 0 ? " (" + string.Join("; ", notes.ToArray()) + ")" : ""), null);
+				else if (nameError != null && hostError != null)
+					done(null, new Exception("neither name was changed: " + Bulk.Describe(nameError)));
+				else if (nameError != null)
+					done(null, new Exception("the hostname was copied, but not the ONVIF name: " + Bulk.Describe(nameError)));
+				else
+					done(null, new Exception("the ONVIF name was copied, but not the hostname: " + Bulk.Describe(hostError)));
+			}, new Func<Action<Exception>, IDisposable>[] {
+				d => SetName(session, text, notes, err => { nameError = err; d(null); }),
+				d => SetHostname(session, Hostname(text), notes, err => { hostError = err; d(null); })
 			});
-			return chain;
 		}
 
 		static IDisposable SetName(INvtSession session, string name, List<string> notes, Action<Exception> done) {

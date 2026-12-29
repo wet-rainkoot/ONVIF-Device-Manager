@@ -406,12 +406,16 @@ namespace odm.ui.bulk {
 				}
 				var step = steps[index++];
 				bool finished = false;
-				current.Disposable = step(err => {
+				// Its own slot, in place before it starts: a step that finishes at once starts the next
+				// one before returning, and must not then replace (and so cancel) that one.
+				var slot = new SingleAssignmentDisposable();
+				current.Disposable = slot;
+				slot.Disposable = step(err => {
 					if (finished) return;
 					finished = true;
 					if (err != null) done(err);
 					else next();
-				});
+				}) ?? Disposable.Empty;
 			};
 			next();
 			return current;
