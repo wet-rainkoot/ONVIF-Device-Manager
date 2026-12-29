@@ -155,6 +155,38 @@ namespace odm.tests
         }
 
         [TestMethod]
+        public void All_PartsThatFinishAtOnceAndReturnNull_DoNotThrow()
+        {
+            // Regression: Capabilities probes for features a camera doesn't offer finish at
+            // once and return null. Bulk.All passed that to CompositeDisposable.Add, which
+            // threw on the UI thread and closed ODM as the Bulk edit window opened.
+            Exception result = new Exception("not called");
+            var pending = new List<Action<Exception>>();
+
+            Bulk.All(e => result = e,
+                d => { d(null); return null; },
+                d => { pending.Add(d); return new Flag(); },
+                d => { d(null); return null; });
+            pending[0](null);
+
+            Assert.IsNull(result);
+        }
+
+        [TestMethod]
+        public void Guard_AnErrorWhileHandlingAReply_GoesToOnError()
+        {
+            // Regression safety net: a mistake reading one camera's reply must become that
+            // camera's failure, not an exception on the UI thread.
+            Exception reported = null;
+            var boom = new NullReferenceException("vendor sent no time zone");
+            var handler = Bulk.Guard<int>(v => { throw boom; }, e => reported = e);
+
+            handler(42);
+
+            Assert.AreSame(boom, reported);
+        }
+
+        [TestMethod]
         public void Sequence_RunsInOrder_AndStopsAtFirstFailure()
         {
             var order = new List<int>();

@@ -360,9 +360,11 @@ namespace odm.ui.links {
         public override void ButtonClick() {
             var vsc = profile != null && profile.videoSourceConfiguration != null ? profile.videoSourceConfiguration.token : null;
             if (vsc == null) return;
-            var camera = new odm.ui.bulk.BulkCamera(session, null);
-            odm.ui.bulk.BulkEditWindow.ShowSingle(camera, new odm.ui.bulk.OsdCategory(vsc),
-                "On-screen display: " + camera.Name, Application.Current.MainWindow);
+            odm.ui.bulk.Bulk.Safely(this, "On-screen display", () => {
+                var camera = new odm.ui.bulk.BulkCamera(session, null);
+                odm.ui.bulk.BulkEditWindow.ShowSingle(camera, new odm.ui.bulk.OsdCategory(vsc),
+                    "On-screen display: " + camera.Name, Application.Current.MainWindow);
+            });
             IsChecked = false;
         }
     }

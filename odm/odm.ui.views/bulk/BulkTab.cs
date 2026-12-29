@@ -49,15 +49,15 @@ namespace odm.ui.bulk {
 			var actions = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(8, 6, 0, 0), MinWidth = 150 };
 			DockPanel.SetDock(actions, Dock.Right);
 			applyButton = new Button { Content = category.ApplyLabel, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), FontWeight = FontWeights.SemiBold };
-			applyButton.Click += (s, e) => Apply();
+			applyButton.Click += (s, e) => Bulk.Safely(this, category.Title, Apply);
 			if (!category.CanApply)
 				applyButton.Visibility = Visibility.Collapsed;
 			reloadButton = new Button { Content = "Reload", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Read the values from the cameras again" };
-			reloadButton.Click += (s, e) => Reload();
+			reloadButton.Click += (s, e) => Bulk.Safely(this, category.Title, Reload);
 			var selectFailed = new Button { Content = "Select failed", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Select only the cameras whose last action on this tab failed, to try them again" };
-			selectFailed.Click += (s, e) => SelectFailed();
+			selectFailed.Click += (s, e) => Bulk.Safely(this, category.Title, SelectFailed);
 			var copy = new Button { Content = "Copy table", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Copy every row, with headers, to paste into a spreadsheet" };
-			copy.Click += (s, e) => CopyTable();
+			copy.Click += (s, e) => Bulk.Safely(this, category.Title, CopyTable);
 			summary = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 0), MaxWidth = 180 };
 			actions.Children.Add(applyButton);
 			actions.Children.Add(reloadButton);
@@ -175,7 +175,10 @@ namespace odm.ui.bulk {
 			if (!keepStatus)
 				row.SetBusy("Reading…");
 			queue.Add(done => {
+				bool reported = false;
 				Action<Exception> finished = err => {
+					if (reported) return;	// a tab reports each read once
+					reported = true;
 					if (err == null) {
 						row.IsLoaded = true;
 						row.NotOffered = false;
@@ -250,7 +253,10 @@ namespace odm.ui.bulk {
 				var row = target;
 				row.SetBusy("Applying…");
 				queue.Add(done => {
+					bool reported = false;
 					Action<string, Exception> finished = (note, err) => {
+						if (reported) return;	// a tab reports each change once
+						reported = true;
 						if (err != null) {
 							failed++;
 							row.SetFailed("Failed: ", err);
