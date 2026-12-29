@@ -40,9 +40,9 @@ The window is modal. When it closes after a change the device list only shows af
 | Network | Hostname, IP addresses, MAC, DNS, time servers, ports, discovery mode | Hostname (per cell), DNS servers, time servers, discovery mode |
 | Users | The login ODM signs in with; every user on the camera | One user's password on all ticked cameras, creating the user where missing if asked |
 | Video streaming | Profile 1, 2 or 3: encoding, resolution, frame rate, bitrate, GOP, quality | Any of resolution, frame rate, bitrate, GOP, quality |
-| Imaging | Brightness, contrast, saturation, sharpness, IR cut filter, WDR, backlight compensation | Any of those |
+| Imaging | Brightness, contrast, saturation, sharpness, IR cut filter, WDR, backlight compensation, anti-flicker (50/60 Hz, Dahua-based cameras only) | Any of those |
 | Motion | The motion module or rule with a Sensitivity setting on profile 1 (e.g. `tt:CellMotionEngine`), and the motion rule's alarm delays | Sensitivity, alarm on/off delays |
-| OSD | Text overlay and position, date/time overlay, formats and position, other overlays, what the camera allows | Text per cell; each camera's own name or one text for all; show the date/time; remove either; **Edit overlays…** for every overlay on one camera |
+| OSD | Text overlay and position, date/time overlay, formats and position, other overlays, what the camera allows | Text per cell; each camera's ONVIF name or one text for all; show the date/time; remove either; **Edit overlays…** for every overlay on one camera |
 | Maintenance | Firmware, hardware, serial | Reboot |
 
 Firmware upgrade and settings restore for many cameras already have their own windows (Batch
@@ -130,7 +130,8 @@ See also [osd.md](osd.md) for how the OSD calls are made, and
 ## Known limitations
 
 - The window's text is English only; it isn't in the localization files yet.
-- Anti-flicker (50/60 Hz) isn't offered: the ONVIF schema ODM ships has no such setting.
+- Anti-flicker works only on Dahua-based cameras, through their own web API; see
+  [anti-flicker.md](anti-flicker.md).
 - Imaging uses each camera's first video source; Motion and OSD use profile 1 (the OSD link on a
   channel uses that channel's video source).
 - The Motion tab changes settings the camera already has; it doesn't create a motion module or

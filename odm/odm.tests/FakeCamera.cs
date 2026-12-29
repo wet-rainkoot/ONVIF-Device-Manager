@@ -49,6 +49,16 @@ namespace odm.tests
         string hostname = "IPC";
         int nextOsd = 10;
 
+        /// <summary>The web API's settings, as "VideoInOptions[0].AntiFlicker"; null: not a Dahua camera.</summary>
+        public Dictionary<string, string> Web = new Dictionary<string, string> {
+            { "VideoInOptions[0].AntiFlicker", "0" }, { "VideoInOptions[0].Backlight", "0" }, { "VideoInOptions[0].NightOptions.AntiFlicker", "0" },
+            { "VideoInOptions[0].NormalOptions.AntiFlicker", "0" }, { "VideoInOptions[1].AntiFlicker", "0" } };
+        /// <summary>A table that answers OK to changes but keeps its values.</summary>
+        public string WebIgnoresTable;
+        /// <summary>When set, the web API wants this password for "admin", by digest.</summary>
+        public string WebPassword;
+        public int WebLoginFailures;
+
         /// <summary>False: Media2 is listed but refuses everything.</summary>
         public bool Media2Works = true;
 
@@ -98,6 +108,7 @@ namespace odm.tests
 
         void Answer(HttpListenerContext context)
         {
+            if (context.Request.HttpMethod == "GET") { AnswerWeb(context); return; }
             string xml;
             using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) xml = reader.ReadToEnd();
             var body = XDocument.Parse(xml).Root.Elements().First(e => e.Name.LocalName == "Body").Elements().First();
@@ -112,6 +123,63 @@ namespace odm.tests
             var bytes = Encoding.UTF8.GetBytes(string.Format(Envelope, reply ?? NotSupported));
             context.Response.StatusCode = reply != null ? 200 : 500;
             context.Response.ContentType = "application/soap+xml; charset=utf-8";
+            context.Response.ContentLength64 = bytes.Length;
+            context.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            context.Response.Close();
+        }
+
+        // --- the web API of Dahua-based cameras ---
+
+        static string Md5(string s)
+        {
+            using (var md5 = System.Security.Cryptography.MD5.Create())
+                return string.Concat(md5.ComputeHash(Encoding.UTF8.GetBytes(s)).Select(b => b.ToString("x2")).ToArray());
+        }
+
+        bool LoggedIn(HttpListenerRequest request)
+        {
+            var header = request.Headers["Authorization"];
+            if (WebPassword == null) return true;
+            if (header == null) return false;
+            if (!header.StartsWith("Digest ")) throw new InvalidOperationException("the password must not be sent: " + header);
+            Func<string, string> field = n => System.Text.RegularExpressions.Regex.Match(header, "[ ,]" + n + "=\"?([^\",]*)").Groups[1].Value;
+            var expected = Md5(Md5("admin:cam:" + WebPassword) + ":" + field("nonce") + ":" + field("nc") + ":" + field("cnonce") + ":auth:" + Md5("GET:" + field("uri")));
+            if (field("username") == "admin" && field("response") == expected) return true;
+            WebLoginFailures++;
+            return false;
+        }
+
+        void AnswerWeb(HttpListenerContext context)
+        {
+            string reply = null;
+            int status = 200;
+            lock (gate)
+            {
+                var query = Uri.UnescapeDataString(context.Request.Url.Query.TrimStart('?')).Split('&').Select(p => p.Split('=')).ToList();
+                if (Web == null || context.Request.Url.AbsolutePath != "/cgi-bin/configManager.cgi") status = 404;
+                else if (!LoggedIn(context.Request))
+                {
+                    status = 401;
+                    context.Response.AddHeader("WWW-Authenticate", "Digest realm=\"cam\", qop=\"auth\", nonce=\"" + Guid.NewGuid().ToString("N") + "\", opaque=\"0\"");
+                }
+                else if (query[0][1] == "getConfig")
+                {
+                    var own = Web.Where(s => s.Key.StartsWith(query[1][1] + "[")).Select(s => "table." + s.Key + "=" + s.Value + "\r\n").ToArray();
+                    if (own.Length == 0) status = 400;
+                    reply = string.Concat(own);
+                }
+                else
+                {
+                    foreach (var change in query.Skip(1))
+                    {
+                        if (!Web.ContainsKey(change[0])) { status = 400; break; }
+                        if (WebIgnoresTable == null || !change[0].StartsWith(WebIgnoresTable)) Web[change[0]] = change[1];
+                    }
+                    reply = "OK\r\n";
+                }
+            }
+            var bytes = Encoding.UTF8.GetBytes(reply ?? "Error\r\n");
+            context.Response.StatusCode = status;
             context.Response.ContentLength64 = bytes.Length;
             context.Response.OutputStream.Write(bytes, 0, bytes.Length);
             context.Response.Close();

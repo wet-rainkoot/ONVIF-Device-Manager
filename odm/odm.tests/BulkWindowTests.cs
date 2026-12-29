@@ -246,6 +246,13 @@ namespace odm.tests
                     Assert.AreEqual(global::onvif.services.VideoEncoding.h265, encoder.encoding);
                     Assert.AreEqual(4096, encoder.rateControl.bitrateLimit);
 
+                    tab = Show(window, "Imaging");
+                    Assert.AreEqual("Off (outdoor)", ((ImagingCategory.Row)tab.Rows.First(r => r.Camera.IsConnected)).AntiFlicker);
+                    Find<ComboBox>(tab).Last().SelectedIndex = 3;
+                    Assert.AreEqual("set anti-flicker 60 Hz -> Applied", Apply(tab));
+                    Assert.AreEqual("2", camera.Web["VideoInOptions[0].NightOptions.AntiFlicker"]);
+                    Assert.AreEqual(0, camera.Requests("SetImagingSettings").Count, "only what was asked");
+
                     tab = Show(window, "OSD");
                     var choices = Find<ComboBox>(tab).ToList();
                     choices[0].SelectedIndex = 2;   // Show this text:

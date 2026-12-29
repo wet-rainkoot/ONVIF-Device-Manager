@@ -313,6 +313,7 @@
     <Compile Include="bulk\UsersCategory.cs" />
     <Compile Include="bulk\VideoStreamingCategory.cs" />
     <Compile Include="bulk\ImagingCategory.cs" />
+    <Compile Include="bulk\DahuaWeb.cs" />
     <Compile Include="bulk\MotionCategory.cs" />
     <Compile Include="bulk\OsdCategory.cs" />
     <Compile Include="bulk\OsdRules.cs" />

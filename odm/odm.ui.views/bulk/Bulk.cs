@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reactive.Disposables;
+using System.Threading;
 using System.Windows;
 using Microsoft.FSharp.Control;
 using odm.core;
@@ -290,6 +291,25 @@ namespace odm.ui.bulk {
 		/// <summary>Runs an ONVIF call; both callbacks run on the UI thread.</summary>
 		public static IDisposable Call<T>(FSharpAsync<T> op, Action<T> onSuccess, Action<Exception> onError) {
 			return op.ObserveOnCurrentDispatcher().Subscribe(Guard(onSuccess, onError), onError);
+		}
+
+		/// <summary>Runs blocking work off the UI thread; both callbacks run on the UI thread, unless disposed first.</summary>
+		public static IDisposable Background<T>(Func<T> work, Action<T> onSuccess, Action<Exception> onError) {
+			var ui = SynchronizationContext.Current;
+			var cancelled = new BooleanDisposable();
+			ThreadPool.QueueUserWorkItem(_ => {
+				T result = default(T);
+				Exception error = null;
+				try { result = work(); } catch (Exception err) { error = err; }
+				SendOrPostCallback report = __ => {
+					if (cancelled.IsDisposed) return;
+					if (error != null) onError(error);
+					else Guard(onSuccess, onError)(result);
+				};
+				if (ui != null) ui.Post(report, null);
+				else report(null);
+			});
+			return cancelled;
 		}
 
 		/// <summary>

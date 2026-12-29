@@ -185,7 +185,8 @@ namespace odm.ui.bulk {
 		}
 
 		public override FrameworkElement CreateEditor() {
-			textAction = Choice(220, "Leave as is", "Show the camera's name", "Show this text:", "Remove");
+			textAction = Choice(220, "Leave as is", "Show its ONVIF name", "Show this text:", "Remove");
+			textAction.ToolTip = "The ONVIF name is the Name on the Identification tab. Some cameras report only a brand there.";
 			fixedText = BulkForm.Text(180);
 			fixedText.IsEnabled = false;
 			textAction.SelectionChanged += (s, e) => fixedText.IsEnabled = textAction.SelectedIndex == (int)TextAction.FixedText;
@@ -233,7 +234,7 @@ namespace odm.ui.bulk {
 			Func<string, string> at = corner => corner != null ? " at the " + OsdRules.Label(corner).ToLowerInvariant() : string.Empty;
 			var parts = new List<string>();
 			switch (textChoice) {
-				case TextAction.CameraName: parts.Add("replace the text with each camera's own name" + at(textCorner)); break;
+				case TextAction.CameraName: parts.Add("replace the text with each camera's ONVIF name (from the Identification tab)" + at(textCorner)); break;
 				case TextAction.FixedText: parts.Add(string.Format("show \"{0}\"{1}", fixedTextValue, at(textCorner))); break;
 				case TextAction.Remove: parts.Add("remove every text overlay"); break;
 			}
