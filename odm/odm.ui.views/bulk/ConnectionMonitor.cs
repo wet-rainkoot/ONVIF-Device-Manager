@@ -63,7 +63,7 @@ namespace odm.ui.bulk {
 
 		// Used only by the check's own thread.
 		TimeSpan? offset, reportedOffset;
-		string timeZone, zoneFinding, expiryFinding, eventTimeFinding;
+		string timeZone, zoneFinding, ntpFinding, expiryFinding, eventTimeFinding;
 		DateTime clockRead, connectedAt, lastEvent, heartbeat;
 		bool loginAccepted, loginHopeless, renewUnsupported;
 		TimeSpan? refusedAtOffset;
@@ -182,6 +182,10 @@ namespace odm.ui.bulk {
 				Report(reportedOffset == null ? "Clock" : "Clock jumped", (reportedOffset != null ? "Was " + Offset(reportedOffset.Value) + ". " : "") + text, off);
 				reportedOffset = offset;
 			}
+			// A whole number of hours off is the time zone's doing, reported above.
+			bool ntp = string.Equals(Value(reply, "DateTimeType"), "NTP", StringComparison.OrdinalIgnoreCase);
+			SetFinding(ref ntpFinding, ntp && offset.Value.Duration() > Tolerance && !IsWholeHours(offset.Value)
+				? "The camera is set to use a time server (NTP), but its clock is " + Offset(offset.Value) + ". It probably isn't reaching the server." : null, "Time server");
 			SetFinding(ref zoneFinding, ZoneMismatch(utc.Value, Time(reply, "LocalDateTime"), zone, dst), "Time zone text");
 		}
 
@@ -391,7 +395,7 @@ namespace odm.ui.bulk {
 			lock (gate) {
 				state.Status = status;
 				if (problem != null) state.IsProblem = problem.Value;
-				state.Finding = string.Join(" ", new[] { zoneFinding, expiryFinding, eventTimeFinding }.Where(f => f != null).ToArray());
+				state.Finding = string.Join(" ", new[] { zoneFinding, ntpFinding, expiryFinding, eventTimeFinding }.Where(f => f != null).ToArray());
 			}
 		}
 

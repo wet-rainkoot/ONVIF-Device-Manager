@@ -233,6 +233,31 @@ namespace odm.tests
         }
 
         [TestMethod]
+        public void TimeZone_CanBeTypedInTheCell_AndInTheBox()
+        {
+            using (var camera = new FakeCamera())
+                OnUiThread(() =>
+                {
+                    var window = Open(camera);
+                    var tab = Show(window, "Date & time");
+                    var row = tab.Rows.First(r => r.Camera.IsConnected);
+                    EditCell(tab, "TimeZone", "CST6CDT,M12.1.0,M2.1.0", commit: true);
+                    Assert.AreEqual("Time zone saved", row.Status);
+                    Assert.AreEqual("CST6CDT,M12.1.0,M2.1.0", camera.TimeZoneText);
+                    Assert.AreEqual("NTP", (string)camera.Requests("SetSystemDateAndTime").Single().Body.Elements().First(), "the clock stays on its time server");
+
+                    EditCell(tab, "TimeZone", "Central", commit: true);
+                    StringAssert.StartsWith(row.Status, "Not saved: \"Central\" is not a POSIX time zone");
+                    Assert.AreEqual("CST6CDT,M12.1.0,M2.1.0", ((DateTimeCategory.Row)row).TimeZone);
+
+                    Find<ComboBox>(tab).First().Text = "CST6CDT,M3.2.0,M11.1.0";
+                    StringAssert.EndsWith(Apply(tab), "-> Applied");
+                    Assert.AreEqual("CST6CDT,M3.2.0,M11.1.0", camera.TimeZoneText);
+                    window.Close();
+                });
+        }
+
+        [TestMethod]
         public void Apply_ChangesAnH265Stream_AndPlacesText_OnThisKindOfCamera()
         {
             using (var camera = new FakeCamera())

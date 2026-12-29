@@ -124,6 +124,18 @@ namespace odm.tests
         }
 
         [TestMethod]
+        public void NtpThatDoesNotWork_IsPointedOut()
+        {
+            using (var camera = new FakeCamera { ClockOffset = TimeSpan.FromSeconds(116) })
+            using (var check = new Check(camera))
+            {
+                StringAssert.Contains(check.Wait("Time server").Detail, "1 min 56 s ahead of this PC. It probably isn't reaching the server.");
+                camera.ClockOffset = TimeSpan.Zero;
+                Assert.AreEqual("Fine again", check.Wait("Time server", 2).Detail);
+            }
+        }
+
+        [TestMethod]
         public void WrongPassword_IsNotAClockProblem_AndIsTriedOnce()
         {
             using (var camera = new FakeCamera { OnvifPassword = "right" })

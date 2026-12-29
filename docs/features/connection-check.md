@@ -21,6 +21,7 @@ caller choose the login's time:
 1. **Clock**, every minute: the camera's UTC against this PC's. Reported when it is over 30 seconds
    off, and when it jumps by more than 10. A whole number of hours points to a time zone or
    daylight saving fault, since UTC must not change with either.
+   A camera on NTP that is off by some other amount probably isn't reaching its time server.
 2. **Time zone text**: whether the POSIX string means the same as the camera's own local time.
    `GMT-06:00…` means UTC+6 in that format, so software that goes by the text is 12 hours off.
 3. **Login** with this PC's clock. If it is refused and the clock is off, the same login is tried

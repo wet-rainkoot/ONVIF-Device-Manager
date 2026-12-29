@@ -283,6 +283,9 @@ namespace odm.tests
                         (LocalOffset == null ? "" : "<tt:LocalDateTime><tt:Time><tt:Hour>" + l.Hour + "</tt:Hour><tt:Minute>" + l.Minute + "</tt:Minute><tt:Second>" + l.Second +
                         "</tt:Second></tt:Time><tt:Date><tt:Year>" + l.Year + "</tt:Year><tt:Month>" + l.Month + "</tt:Month><tt:Day>" + l.Day + "</tt:Day></tt:Date></tt:LocalDateTime>") +
                         "</tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>";
+                case "SetSystemDateAndTime":
+                    TimeZoneText = Arg(r, "TZ");
+                    return "<tds:SetSystemDateAndTimeResponse/>";
                 case "GetServices":
                     return "<tds:GetServicesResponse>" + Service("ver10/device", "device_service") + Service("ver10/media", "media_service") +
                         Service("ver20/media", "media2_service") + Service("ver20/imaging", "imaging_service") + Service("ver10/events", "event_service") + "</tds:GetServicesResponse>";

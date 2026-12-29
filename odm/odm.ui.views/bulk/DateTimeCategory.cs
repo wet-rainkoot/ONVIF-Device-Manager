@@ -28,7 +28,8 @@ namespace odm.ui.bulk {
 			internal System.DateTime? DeviceUtc;
 			internal System.DateTime LoadedAtUtc;
 
-			public string TimeZone { get; internal set; }
+			string timeZone;
+			public string TimeZone { get { return timeZone; } set { Set(ref timeZone, value, "TimeZone"); } }
 			public string Dst { get; internal set; }
 			public string Mode { get; internal set; }
 			public string DeviceTime { get; internal set; }
@@ -54,7 +55,8 @@ namespace odm.ui.bulk {
 		public override string Hint {
 			get {
 				return "Each camera's time zone, daylight saving and clock. Clock offset is the camera's clock " +
-					"minus this PC's when it was read. Choose a time zone below and apply it to the selected cameras.";
+					"minus this PC's when it was read. Double-click a Time zone cell to change that camera; it saves when you " +
+					"press Enter or leave the cell (Esc cancels). To change many, choose or type a time zone below.";
 			}
 		}
 
@@ -63,7 +65,7 @@ namespace odm.ui.bulk {
 		public override IEnumerable<BulkColumn> Columns {
 			get {
 				return new[] {
-					new BulkColumn("Time zone", "TimeZone", 200),
+					new BulkColumn("Time zone", "TimeZone", 300, editable: true),
 					new BulkColumn("DST", "Dst", 45),
 					new BulkColumn("Clock", "Mode", 60),
 					new BulkColumn("Camera time", "DeviceTime", 135),
@@ -94,7 +96,7 @@ namespace odm.ui.bulk {
 					else
 						row.DeviceTime = string.Empty;
 					row.ClockOffset = row.DeviceUtc != null ? BulkFormat.ClockOffset(row.DeviceUtc.Value - row.LoadedAtUtc) : string.Empty;
-					foreach (var p in new[] { "TimeZone", "Dst", "Mode", "DeviceTime", "ClockOffset" })
+					foreach (var p in new[] { "Dst", "Mode", "DeviceTime", "ClockOffset" })
 						row.Changed(p);
 					partDone(null);
 				}, partDone),
@@ -152,7 +154,7 @@ namespace odm.ui.bulk {
 				tzLabel = string.Format("{0} ({1})", selected.displayName, tzString);
 			} else if (typed.Length > 0) {
 				if (PosixTz.TryParse(typed) == null)
-					return string.Format("\"{0}\" is not a time zone ODM recognises. Pick one from the list, or type a POSIX time zone such as EST5EDT,M3.2.0,M11.1.0.", typed);
+					return string.Format("\"{0}\" is not a time zone ODM recognises. Pick one from the list, or type a POSIX time zone such as {1}.", typed, Example);
 				tzString = typed;
 				tzLabel = typed;
 			} else {
@@ -182,6 +184,16 @@ namespace odm.ui.bulk {
 			}
 		}
 
+		const string Example = "CST6CDT,M3.2.0,M11.1.0";
+
+		public override string CheckCell(BulkRow row, string path, string text) {
+			return PosixTz.TryParse(text) != null ? null : string.Format("\"{0}\" is not a POSIX time zone such as {1}", text, Example);
+		}
+
+		public override IDisposable SaveCell(BulkRow row, string path, string text, Action<string, Exception> done) {
+			return SetZoneOnly((Row)row, text, ((Row)row).DstOn, done);
+		}
+
 		public override IDisposable Apply(BulkRow r, Action<string, Exception> done) {
 			var row = (Row)r;
 			var session = row.Camera.Session;
@@ -202,20 +214,28 @@ namespace odm.ui.bulk {
 					}, fail);
 					return chain;
 				default:
-					if (!row.TimeRead) {
-						done(null, new Exception("Its clock setting couldn't be read, so it is unknown. Press Reload, then try again."));
-						return null;
-					}
-					if (row.IsNtp)
-						return Bulk.Call(session.SetSystemDateAndTime(Onvif.SetDateTimeType.ntp, dst, tz, null),
-							_ => done(null, null), fail);
-					// Manual clock: send the camera's own time back, moved on by the time since it was read.
-					var utc = row.DeviceUtc != null
-						? row.DeviceUtc.Value + (System.DateTime.UtcNow - row.LoadedAtUtc)
-						: System.DateTime.UtcNow;
-					return Bulk.Call(session.SetSystemDateAndTime(Onvif.SetDateTimeType.manual, dst, tz, ToOnvif(utc)),
-						_ => done(row.DeviceUtc != null ? null : "Applied (camera time was unknown, so it was set to this PC's)", null), fail);
+					return SetZoneOnly(row, tzString, dst, done);
 			}
+		}
+
+		/// <summary>Changes the time zone and keeps the camera's clock setting, NTP or manual.</summary>
+		static IDisposable SetZoneOnly(Row row, string zone, bool daylightSaving, Action<string, Exception> done) {
+			var session = row.Camera.Session;
+			var tz = new Onvif.TimeZone { tz = zone };
+			Action<Exception> fail = err => done(null, err);
+			if (!row.TimeRead) {
+				done(null, new Exception("Its clock setting couldn't be read, so it is unknown. Press Reload, then try again."));
+				return null;
+			}
+			if (row.IsNtp)
+				return Bulk.Call(session.SetSystemDateAndTime(Onvif.SetDateTimeType.ntp, daylightSaving, tz, null),
+					_ => done(null, null), fail);
+			// Manual clock: send the camera's own time back, moved on by the time since it was read.
+			var utc = row.DeviceUtc != null
+				? row.DeviceUtc.Value + (System.DateTime.UtcNow - row.LoadedAtUtc)
+				: System.DateTime.UtcNow;
+			return Bulk.Call(session.SetSystemDateAndTime(Onvif.SetDateTimeType.manual, daylightSaving, tz, ToOnvif(utc)),
+				_ => done(row.DeviceUtc != null ? null : "Applied (camera time was unknown, so it was set to this PC's)", null), fail);
 		}
 
 		static Onvif.DateTime ToOnvif(System.DateTime utc) {

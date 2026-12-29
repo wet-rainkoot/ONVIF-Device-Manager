@@ -23,7 +23,7 @@ The window is modal. When it closes after a change the device list only shows af
   manufacturer and model. Cameras ODM couldn't connect to are listed but can't be ticked.
 - **One tab per ONVIF page.** Each tab reads its values from every camera when first shown, in a
   grid with the camera's name, address and model, the page's values, and a Status column.
-- **Cells marked ✎** (name, location, hostname, OSD text) change one camera: double-click, type,
+- **Cells marked ✎** (name, location, time zone, hostname, OSD text) change one camera: double-click, type,
   and it saves to that camera on Enter or on leaving the cell. Esc cancels. The camera needn't be
   ticked. If the camera refuses, the cell goes back to what the camera has and Status says why.
 - **Under the grid**, the tab's editor changes many cameras. **Apply** asks for confirmation,
@@ -41,7 +41,7 @@ The window is modal. When it closes after a change the device list only shows af
 |---|---|---|
 | Capabilities | ONVIF profiles claimed (S, T, G, M…), services and versions, and for each feature whether its read call works: ✓, ✗ with the camera's reason, or — not offered | Nothing: read-only |
 | Identification | Name, location, firmware, serial, hardware, MAC, IP | Name and location per cell, or one location for all |
-| Date & time | Time zone, DST, NTP/manual clock, camera time, clock offset from this PC, time servers | Time zone and DST; optionally set clocks to this PC's time, or switch to NTP with a given server |
+| Date & time | Time zone, DST, NTP/manual clock, camera time, clock offset from this PC, time servers | Time zone per cell (POSIX, such as `CST6CDT,M3.2.0,M11.1.0`), or time zone and DST for all; optionally set clocks to this PC's time, or switch to NTP with a given server |
 | Network | Hostname, IP addresses, MAC, DNS, time servers, ports, discovery mode | Hostname (per cell), DNS servers, time servers, discovery mode |
 | Users | The login ODM signs in with; every user on the camera | One user's password on all ticked cameras, creating the user where missing if asked |
 | Video streaming | Profile 1, 2 or 3: encoding, resolution, frame rate, bitrate, GOP, quality | Any of resolution, frame rate, bitrate, GOP, quality |
