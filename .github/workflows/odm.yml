@@ -25,12 +25,42 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
         fetch-depth: 0
 
+    # Puts the Visual Studio command-line tools (msbuild, devenv, DevEnvDir) on the
+    # job's environment, as seanmiddleditch/gha-setup-vsdevenv@v4 did (same vswhere
+    # query, same vsdevcmd -arch=amd64), without its deprecated set-output command.
     - name: Setup VS Dev Environment
-      uses: seanmiddleditch/gha-setup-vsdevenv@v4
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+        if (-not $vs) { Write-Error "No Visual Studio with the C++ x64 tools found"; exit 1 }
+        $vsdevcmd = Join-Path $vs "Common7\Tools\VsDevCmd.bat"
+        Write-Host "Visual Studio: $vs"
+
+        $before = @{}
+        Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+        $after = cmd /c "`"$vsdevcmd`" -arch=amd64 -no_logo && set"
+        if ($LASTEXITCODE -ne 0) { Write-Error "VsDevCmd.bat failed"; exit 1 }
+
+        $oldPath = $env:PATH -split ';'
+        $newPath = @()
+        foreach ($line in $after) {
+          if ($line -notmatch '^([^=]+)=(.*)$') { continue }
+          $name = $Matches[1]; $value = $Matches[2]
+          if ($name -ieq 'PATH') {
+            $newPath = $value -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) }
+          } elseif ($before[$name] -cne $value) {
+            "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+        }
+        # GITHUB_PATH puts each line ahead of the previous ones: write in reverse to keep VS's order.
+        [array]::Reverse($newPath)
+        $newPath | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+        Write-Host "Added $($newPath.Count) PATH entries"
 
     - name: Install .NET Framework targeting packs
       shell: pwsh
@@ -209,13 +239,13 @@ jobs:
         timestamp-digest: SHA256
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: odm-build-zip
         path: build/
 
     - name: Upload installer
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: odm-installer
         path: odm.setup/Release/odm.setup.msi
