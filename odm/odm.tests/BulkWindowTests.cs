@@ -211,8 +211,6 @@ namespace odm.tests
                     var outside = Find<Button>(window).First(b => (string)b.Content == "All");
                     outside.Focus();
                     Pump();
-                    var folder = Environment.GetEnvironmentVariable("ODM_SCREENSHOTS");
-                    if (!string.IsNullOrEmpty(folder)) File.WriteAllText(Path.Combine(folder, "window-active.txt"), window.IsActive.ToString());
                     if (window.IsActive)    // no desktop focus, nothing to leave
                     {
                         WaitUntil(() => row.Pending == 0 && camera.Hostname == "gate-2", "leaving the grid to save");
