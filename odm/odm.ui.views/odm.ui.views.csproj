@@ -313,8 +313,12 @@
     <Compile Include="bulk\UsersCategory.cs" />
     <Compile Include="bulk\VideoStreamingCategory.cs" />
     <Compile Include="bulk\ImagingCategory.cs" />
+    <Compile Include="bulk\DahuaWeb.cs" />
     <Compile Include="bulk\MotionCategory.cs" />
     <Compile Include="bulk\OsdCategory.cs" />
+    <Compile Include="bulk\OsdRules.cs" />
+    <Compile Include="bulk\NameCopy.cs" />
+    <Compile Include="bulk\OsdEditorWindow.cs" />
     <Compile Include="bulk\MaintenanceCategory.cs" />
     <Compile Include="views\KeyValuePairsBlock.xaml.cs">
       <DependentUpon>KeyValuePairsBlock.xaml</DependentUpon>

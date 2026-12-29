@@ -251,12 +251,12 @@ namespace odm.ui.activities
             //let quality = Math.Min(qualityMax, Math.Max(model.quality, qualityMin))
             let quality = model.quality |> Math.Coerce qualityMin qualityMax
 
-            // Detect Media2-only H265: the model reports h265 (via Media2 override) but
-            // Media1 reports h264. Sending encoding=h265 to the Media1 endpoint causes a
-            // SOAP fault. Preserve the Media1 encoding so we can still apply rate/quality
-            // settings; H265-specific config (govLength) will be skipped below.
+            // H265 settings go to the camera over Media2 (NvtSession.SetVideoEncoderConfiguration).
+            // When no H265 options could be read, Media2 isn't answering: preserve the Media1
+            // encoding so rate/quality settings can still be applied, as sending h265 to Media1
+            // causes a SOAP fault.
             let isMedia2OnlyH265 =
-                model.encoder = VideoEncoding.h265 && vec.encoding = VideoEncoding.h264
+                model.encoder = VideoEncoding.h265 && vec.encoding = VideoEncoding.h264 && IsNull(options.h265)
 
             vec.encoding <- if isMedia2OnlyH265 then vec.encoding else model.encoder
             vec.quality <- quality

@@ -440,13 +440,6 @@ namespace odm.core
             }))
             fun(useTls)->comp(useTls)
 
-        let getMedia2Factory =
-            let comp = factory_wrapper (fun(useTls)-> Async.Memoize(async{
-                do! Async.SwitchToThreadPool()
-                return NvtSessionFactory.CreateChannelFactory<IMedia2>(false, false, credentials |> NotNull, useTls)
-            }))
-            fun(useTls)->comp(useTls)
-
         let getRawFactory =
             let comp = factory_wrapper (fun(useTls)-> Async.Memoize(async{
                 do! Async.SwitchToThreadPool()
@@ -1113,30 +1106,6 @@ namespace odm.core
                 })
                 fun() -> comp
 
-            // Client for the ONVIF Media2 service (ver20/media/wsdl).
-            // Media2 support is determined at session init via GetResolvedEndpoints(); returns null
-            // if the camera does not advertise Media2 in GetServices().
-            let GetMedia2Client =
-                let comp = Async.Memoize(async{
-                    dbg.Info(sprintf "%08X::%s" (sessionId.GetHashCode()) "GetMedia2Client")
-                    let! eps = GetResolvedEndpoints()
-                    if not eps.HasMedia2 then
-                        return null
-                    else
-                        match eps.Media2XAddr with
-                        | None -> return null
-                        | Some xaddr ->
-                            do! Async.SwitchToThreadPool()
-                            let! url = FixUrl(new Uri(xaddr, UriKind.RelativeOrAbsolute))
-                            let useTls = url.Scheme = Uri.UriSchemeHttps
-                            let! factory = getMedia2Factory(useTls)
-                            let endpointAddr = new EndpointAddress(url)
-                            let proxy = factory.CreateChannel(endpointAddr)
-                            do! SetupUserNameToken(proxy :?> IClientChannel)
-                            return proxy
-                })
-                fun()->comp
-
             // One raw client per service address, kept for the session like the other clients.
             let rawClients = new Dictionary<string, Async<IOnvifRawPort>>()
             let GetRawClient (xaddr:string) =
@@ -1172,6 +1141,76 @@ namespace odm.core
                     // Read the whole body before WCF closes the reader (see GetVideoEncoderConfigurationsMedia2).
                     let reader = response.GetReaderAtBodyContents()
                     return XElement.Parse(reader.ReadOuterXml())
+            }
+
+            // Reads Media2 to complete what Media1 left out. None when the camera has no Media2 or
+            // the call fails, so Media1's answer still stands. Bounded in time, and given up on for
+            // the session after a timeout: a camera that lists Media2 but never answers must not
+            // hold up every page.
+            let media2TimedOut = ref false
+            let TryReadMedia2 (operation:string) (body:XElement) = async{
+                let! eps = GetResolvedEndpoints()
+                match eps.Media2XAddr with
+                | Some xaddr when not(!media2TimedOut) ->
+                    try
+                        let! call = Async.StartChild(InvokeRaw xaddr (OsdXml.Action(Media2Video.Ns, operation)) body, 8000)
+                        let! reply = call
+                        return Some reply
+                    with
+                    | :? TimeoutException as err ->
+                        dbg.Error(err)
+                        media2TimedOut := true
+                        return None
+                    | err ->
+                        dbg.Error(err)
+                        return None
+                | _ -> return None
+            }
+
+            let GetMedia2Encoders () = async{
+                let! reply = TryReadMedia2 "GetVideoEncoderConfigurations" (Media2Video.GetConfigurationsRequest(null))
+                return
+                    match reply with
+                    | Some r -> Media2Video.ConfigurationElements(r)
+                    | None -> [||]
+            }
+
+            // A camera set to H.265 can return an empty encoder record over Media1, which has no
+            // H.265 (see Media2Video.cs). Completes such records from Media2, by the encoder's
+            // token, or else by the profile it belongs to.
+            let CompleteEncoders (profiles:Profile[]) = async{
+                let incomplete () =
+                    profiles |> SuppressNull [||] |> Array.filter (fun p ->
+                        NotNull(p) && Media2Video.IsIncomplete(p.videoEncoderConfiguration))
+                if incomplete().Length > 0 then
+                    let! encoders = GetMedia2Encoders()
+                    let parsed = encoders |> Array.map Media2Video.ParseConfiguration
+                    for p in incomplete() do
+                        match parsed |> Array.tryFind (fun c -> c.token = p.videoEncoderConfiguration.token) with
+                        | Some c -> Media2Video.Fill(p.videoEncoderConfiguration, c)
+                        | None -> ()
+                if incomplete().Length > 0 then
+                    let! reply = TryReadMedia2 "GetProfiles" (Media2Video.GetProfilesRequest())
+                    match reply with
+                    | Some r ->
+                        let byProfile = Media2Video.EncodersByProfile(r)
+                        for p in incomplete() do
+                            match byProfile.TryGetValue(p.token) with
+                            | true, e -> Media2Video.Fill(p.videoEncoderConfiguration, Media2Video.ParseConfiguration(e))
+                            | _ -> ()
+                    | None -> ()
+                return profiles
+            }
+
+            // Sends H.265 settings, which Media1 can't express, over Media2: the camera's current
+            // configuration with ODM's changes made to it.
+            let SetEncoderMedia2 (xaddr:string) (config:VideoEncoderConfiguration) = async{
+                let! reply = InvokeRaw xaddr (OsdXml.Action(Media2Video.Ns, "GetVideoEncoderConfigurations")) (Media2Video.GetConfigurationsRequest(config.token))
+                match Media2Video.ConfigurationElements(reply) |> Array.tryFind (fun e -> Media2Video.ParseConfiguration(e).token = config.token) with
+                | None -> return raise (new InvalidOperationException("The camera's Media2 service doesn't list this encoder"))
+                | Some current ->
+                    let! _ = InvokeRaw xaddr (OsdXml.Action(Media2Video.Ns, "SetVideoEncoderConfiguration")) (Media2Video.SetConfigurationRequest(current, config))
+                    return ()
             }
 
             // OSD operations exist in Media2 and Media1 with the same types. Media2 is tried first
@@ -1333,48 +1372,8 @@ namespace odm.core
                         GetAllCapabilities()
 
                     member this.GetVideoEncoderConfigurationsMedia2(): Async<VideoEncoderConfiguration[]> = async{
-                        try
-                            let! med2 = GetMedia2Client()
-                            if med2 |> IsNull then
-                                return [||]
-                            else
-                                let request = new Media2GetVideoEncoderConfigurationsRequest()
-                                let! response = Async.FromBeginEnd(request, med2.BeginGetVideoEncoderConfigurations, med2.EndGetVideoEncoderConfigurations)
-                                // response.Configurations is XmlElement[] — parse token and Encoding manually
-                                // because WCF cannot deserialize VideoEncoderConfiguration[] across the
-                                // ver20/media/wsdl (wrapper) / ver10/schema (type) namespace boundary.
-                                // response is a raw WCF Message — read body with LINQ to XML.
-                                // Use ReadOuterXml() to consume the full element as a string before
-                                // WCF closes the reader; XDocument.Load(reader) alone leaves the reader
-                                // short of EndOfFile and WCF throws on Message disposal.
-                                use response = response
-                                let bodyReader = response.GetReaderAtBodyContents()
-                                let bodyXml = bodyReader.ReadOuterXml()
-                                let doc = System.Xml.Linq.XDocument.Parse(bodyXml)
-                                let nsTr2 = System.Xml.Linq.XNamespace.Get("http://www.onvif.org/ver20/media/wsdl")
-                                let nsTt  = System.Xml.Linq.XNamespace.Get("http://www.onvif.org/ver10/schema")
-                                let cfgEls = doc.Root.Elements(nsTr2 + "Configurations") |> Seq.toArray
-                                return [|
-                                    for el in cfgEls do
-                                        let tokenAttr = el.Attribute(System.Xml.Linq.XName.Get("token"))
-                                        if tokenAttr |> NotNull && tokenAttr.Value.Length > 0 then
-                                            let encEl = el.Element(nsTt + "Encoding")
-                                            let enc =
-                                                if encEl |> NotNull then
-                                                    match encEl.Value.Trim().ToUpperInvariant() with
-                                                    | "H265"  -> VideoEncoding.h265
-                                                    | "JPEG"  -> VideoEncoding.jpeg
-                                                    | "MPEG4" -> VideoEncoding.mpeg4
-                                                    | _       -> VideoEncoding.h264
-                                                else VideoEncoding.h264
-                                            let cfg = new VideoEncoderConfiguration()
-                                            cfg.token    <- tokenAttr.Value
-                                            cfg.encoding <- enc
-                                            yield cfg
-                                |]
-                        with err ->
-                            dbg.Error(err)
-                            return [||]
+                        let! elements = GetMedia2Encoders()
+                        return elements |> Array.map Media2Video.ParseConfiguration
                     }
 
                     member this.GetOSDs(configurationToken:string): Async<OsdConfig[]> = async{
@@ -1719,14 +1718,17 @@ namespace odm.core
                     member this.GetProfiles() = async{
                         let! med = GetMediaClient()
                         if med |> NotNull then
-                            return! med.GetProfiles()
+                            let! profiles = med.GetProfiles()
+                            return! CompleteEncoders(profiles)
                         else
                             return [||]
                     }
 
                     member this.GetProfile(profileToken:string) = async{
                         let! med = GetMediaClient()
-                        return! med.GetProfile(profileToken)
+                        let! profile = med.GetProfile(profileToken)
+                        let! _ = CompleteEncoders([|profile|])
+                        return profile
                     }
 
                     member this.DeleteProfile(token:string) = async{
@@ -1996,8 +1998,30 @@ namespace odm.core
                     }
 
                     member this.SetVideoEncoderConfiguration(config:VideoEncoderConfiguration, forcePersistence:bool): Async<unit> = async{
-                        let! med = GetMediaClient()
-                        return! med.SetVideoEncoderConfiguration(config, forcePersistence)
+                        // An empty record's encoding is only a default (jpeg): sending it would
+                        // switch the camera's video format.
+                        if Media2Video.IsIncomplete(config) then
+                            raise (new InvalidOperationException("The camera didn't report this stream's current settings, so they can't be changed safely"))
+                        let viaMedia1 () = async{
+                            let! med = GetMediaClient()
+                            return! med.SetVideoEncoderConfiguration(config, forcePersistence)
+                        }
+                        let! eps = GetResolvedEndpoints()
+                        match eps.Media2XAddr with
+                        | Some xaddr when config.encoding = VideoEncoding.h265 ->
+                            let! media2 = Async.Catch(SetEncoderMedia2 xaddr config)
+                            match media2 with
+                            | Choice1Of2 () -> return ()
+                            | Choice2Of2 (:? TimeoutException as err) -> return raise err
+                            | Choice2Of2 err ->
+                                dbg.Error(err)
+                                // Some cameras take H.265 over Media1. If this one doesn't, Media2's
+                                // reason is the useful one.
+                                let! media1 = Async.Catch(viaMedia1())
+                                match media1 with
+                                | Choice1Of2 () -> return ()
+                                | Choice2Of2 _ -> return raise err
+                        | _ -> return! viaMedia1()
                     }
 
                     member this.SetAudioSourceConfiguration(config:AudioSourceConfiguration, forcePersistence:bool): Async<unit> = async{
@@ -2027,7 +2051,23 @@ namespace odm.core
 
                     member this.GetVideoEncoderConfigurationOptions(configToken:string, profToken:string): Async<VideoEncoderConfigurationOptions> = async{
                         let! med = GetMediaClient()
-                        return! med.GetVideoEncoderConfigurationOptions(configToken, profToken)
+                        let! media1 = Async.Catch(med.GetVideoEncoderConfigurationOptions(configToken, profToken))
+                        let options =
+                            match media1 with
+                            | Choice1Of2 o when NotNull(o) -> o
+                            | _ -> new VideoEncoderConfigurationOptions()
+                        // Media1 has no H.265 options; add them from Media2.
+                        let! media2 =
+                            if options.h265 |> IsNull then
+                                TryReadMedia2 "GetVideoEncoderConfigurationOptions" (Media2Video.GetOptionsRequest(configToken))
+                            else
+                                async{ return None }
+                        match media1, media2 with
+                        | _, Some reply ->
+                            Media2Video.MergeOptions(options, reply)
+                            return options
+                        | Choice2Of2 err, None -> return raise err
+                        | _ -> return options
                     }
 
                     member this.GetAudioSourceConfigurationOptions(configToken:string, profToken:string): Async<AudioSourceConfigurationOptions> = async{

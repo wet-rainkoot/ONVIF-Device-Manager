@@ -155,10 +155,21 @@ jobs:
       run: msbuild odm\odm.tests\odm.tests.csproj /p:Configuration=Debug /p:Platform="Any CPU" /v:minimal
 
     - name: Run tests
+      env:
+        # BulkWindowTests saves pictures of the windows it opens here.
+        ODM_SCREENSHOTS: ${{ github.workspace }}\ui-screenshots
       run: |
         $vstest = "${{ env.DevEnvDir }}CommonExtensions\Microsoft\TestWindow\vstest.console.exe"
         & $vstest "odm\odm.tests\bin\Any CPU\Debug\net48\odm.tests.dll" /logger:trx
       shell: pwsh
+
+    - name: Upload window screenshots
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: ui-screenshots
+        path: ui-screenshots/
+        if-no-files-found: ignore
 
     - name: Collect artifacts
       run: .\package.bat

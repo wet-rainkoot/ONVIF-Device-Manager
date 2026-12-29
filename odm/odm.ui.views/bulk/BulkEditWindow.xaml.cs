@@ -31,25 +31,18 @@ namespace odm.ui.bulk {
 			return win.NeedsDeviceListRefresh;
 		}
 
-		/// <summary>
-		/// Opens one tab for one camera, already selected, without the selection bar: a page
-		/// for a single camera, such as its channel's OSD.
-		/// </summary>
-		public static bool ShowSingle(BulkCamera camera, BulkCategory category, string title, Window owner) {
-			var win = new BulkEditWindow(new[] { camera }, new List<BulkCategory> { category });
-			win.Title = title;
-			win.Width = 1000;
-			win.Height = 560;
-			win.selectionBar.Visibility = Visibility.Collapsed;
-			camera.IsSelected = true;
-			if (owner != null && owner.IsVisible)
-				win.Owner = owner;
-			win.ShowDialog();
-			return win.NeedsDeviceListRefresh;
-		}
+		public BulkEditWindow(IEnumerable<DeviceDescriptionHolder> devices) {
+			InitializeComponent();
 
-		public BulkEditWindow(IEnumerable<DeviceDescriptionHolder> devices)
-			: this(devices.Where(d => d != null).Select(d => new BulkCamera(d)), new List<BulkCategory> {
+			cameras = devices
+				.Where(d => d != null)
+				.Select(d => new BulkCamera(d))
+				.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+				.ToList();
+			foreach (var camera in cameras)
+				camera.PropertyChanged += Camera_PropertyChanged;
+
+			categories = new List<BulkCategory> {
 				new CapabilitiesCategory(),
 				new IdentificationCategory(),
 				new DateTimeCategory(),
@@ -60,20 +53,13 @@ namespace odm.ui.bulk {
 				new MotionCategory(),
 				new OsdCategory(),
 				new MaintenanceCategory()
-			}) { }
-
-		BulkEditWindow(IEnumerable<BulkCamera> cameraList, List<BulkCategory> categoryList) {
-			InitializeComponent();
-
-			cameras = cameraList
-				.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-				.ToList();
-			foreach (var camera in cameras)
-				camera.PropertyChanged += Camera_PropertyChanged;
-
-			categories = categoryList;
+			};
 			foreach (var category in categories) {
 				var tab = new BulkTab(category, cameras, queue);
+				tab.OtherTabsChanged += () => {
+					foreach (var other in tabs.Items.OfType<TabItem>().Select(t => t.Content).OfType<BulkTab>().Where(t => t != tab))
+						other.Invalidate();
+				};
 				tabs.Items.Add(new TabItem { Header = category.Title, Content = tab });
 			}
 			tabs.SelectionChanged += (s, e) => {
@@ -90,6 +76,8 @@ namespace odm.ui.bulk {
 
 			Loaded += (s, e) => Bulk.Safely(this, Title, LoadSelectedTab);
 			Closing += (s, e) => {
+				foreach (var tab in tabs.Items.OfType<TabItem>().Select(t => t.Content).OfType<BulkTab>())
+					tab.CommitEdits();
 				bool applying = tabs.Items.OfType<TabItem>().Select(t => t.Content).OfType<BulkTab>().Any(t => t.IsApplying);
 				if (applying && MessageBox.Show(this,
 						"Changes are still being sent to some cameras. If you close now, the cameras not reached yet keep their old settings.\n\nClose anyway?",

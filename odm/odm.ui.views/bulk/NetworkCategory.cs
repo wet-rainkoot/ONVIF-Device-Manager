@@ -18,7 +18,6 @@ namespace odm.ui.bulk {
 		public sealed class Row : BulkRow {
 			public Row(BulkCamera camera) : base(camera) { }
 
-			internal string LoadedHostname;
 			internal string[] SearchDomain;
 
 			string hostname;
@@ -38,7 +37,6 @@ namespace odm.ui.bulk {
 
 		// Validated by PrepareApply, used by Apply.
 		bool applyDns, applyNtp, applyDiscovery, dnsFromDhcp, ntpFromDhcp;
-		int renamedCount;
 		List<string> dnsList, ntpList;
 		Onvif.DiscoveryMode discoveryMode;
 
@@ -47,7 +45,8 @@ namespace odm.ui.bulk {
 		public override string Title { get { return "Network"; } }
 		public override string Hint {
 			get {
-				return "Network settings as the cameras report them. Edit Hostname cells to rename hosts one by one. " +
+				return "Network settings as the cameras report them. Double-click a Hostname cell to change that camera; it " +
+					"saves when you press Enter or leave the cell (Esc cancels). " +
 					"IP addresses and gateways are not changed here, because a mistake could cut the cameras off; " +
 					"use each camera's Network page for those.";
 			}
@@ -74,8 +73,7 @@ namespace odm.ui.bulk {
 			var s = row.Camera.Session;
 			return Bulk.All(done,
 				d => Bulk.Call(s.GetHostname(), h => {
-					row.LoadedHostname = h != null && h.name != null ? h.name : string.Empty;
-					row.Hostname = row.LoadedHostname;
+					row.Hostname = h != null && h.name != null ? h.name : string.Empty;
 					d(null);
 				}, d),
 				d => Bulk.Call(s.GetNetworkInterfaces(), nics => {
@@ -164,7 +162,7 @@ namespace odm.ui.bulk {
 				.Row(null, BulkForm.Horizontal(setDns, dnsDhcp, dnsManual, dnsServers))
 				.Row(null, BulkForm.Horizontal(setNtp, ntpDhcp, ntpManual, ntpServers))
 				.Row(null, BulkForm.Horizontal(setDiscovery, discovery))
-				.Note("Tick what to change. Edited Hostname cells are written too.")
+				.Note("Tick what to change on every ticked camera.")
 				.Build();
 		}
 
@@ -178,10 +176,8 @@ namespace odm.ui.bulk {
 			ntpList = BulkInput.List(ntpServers.Text);
 			discoveryMode = discovery.SelectedIndex == 1 ? Onvif.DiscoveryMode.nonDiscoverable : Onvif.DiscoveryMode.discoverable;
 
-			var renamed = targets.Cast<Row>().Where(HostnameChanged).ToList();
-			renamedCount = renamed.Count;
-			if (!applyDns && !applyNtp && !applyDiscovery && renamed.Count == 0)
-				return "Nothing to change. Tick DNS servers, Time servers or Discovery, or edit a Hostname cell.";
+			if (!applyDns && !applyNtp && !applyDiscovery)
+				return "Nothing to change. Tick DNS servers, Time servers or Discovery. Edited Hostname cells are already saved.";
 			if (applyDns && !dnsFromDhcp) {
 				if (dnsList.Count == 0)
 					return "Enter the DNS servers' IP addresses, or choose From DHCP.";
@@ -192,21 +188,20 @@ namespace odm.ui.bulk {
 			}
 			if (applyNtp && !ntpFromDhcp && ntpList.Count == 0)
 				return "Enter the time servers, or choose From DHCP.";
-			var badName = renamed.FirstOrDefault(r => !HostnamePattern.IsMatch((r.Hostname ?? string.Empty).Trim()));
-			if (badName != null)
-				return string.Format("\"{0}\" (on {1}) is not a valid hostname: use letters, digits and hyphens, up to 63 characters.",
-					badName.Hostname, badName.Camera.Name);
 			return null;
 		}
 
-		static bool HostnameChanged(Row r) {
-			return r.LoadedHostname != null && (r.Hostname ?? string.Empty).Trim() != r.LoadedHostname;
+		public override string CheckCell(BulkRow row, string path, string text) {
+			return HostnamePattern.IsMatch(text) ? null
+				: string.Format("\"{0}\" is not a valid hostname (letters, digits and hyphens, up to 63 characters)", text);
+		}
+
+		public override IDisposable SaveCell(BulkRow row, string path, string text, Action<string, Exception> done) {
+			return Bulk.Call(row.Camera.Session.SetHostname(text), _ => done(null, null), err => done(null, err));
 		}
 
 		public override string Describe() {
 			var parts = new List<string>();
-			if (renamedCount > 0)
-				parts.Add(string.Format("rename {0} host{1}", renamedCount, renamedCount == 1 ? "" : "s"));
 			if (applyDns)
 				parts.Add(dnsFromDhcp ? "take DNS servers from DHCP" : "set DNS servers to " + string.Join(", ", dnsList.ToArray()));
 			if (applyNtp)
@@ -220,10 +215,6 @@ namespace odm.ui.bulk {
 			var row = (Row)r;
 			var s = row.Camera.Session;
 			var steps = new List<Func<Action<Exception>, IDisposable>>();
-			if (HostnameChanged(row)) {
-				var name = row.Hostname.Trim();
-				steps.Add(d => Bulk.Call(s.SetHostname(name), _ => d(null), d));
-			}
 			if (applyDns) {
 				var manual = dnsFromDhcp ? null : dnsList.Select(BulkFormat.ToIPAddress).ToArray();
 				var search = row.SearchDomain;	// keep the camera's search domains
@@ -235,10 +226,6 @@ namespace odm.ui.bulk {
 			}
 			if (applyDiscovery)
 				steps.Add(d => Bulk.Call(s.SetDiscoveryMode(discoveryMode), _ => d(null), d));
-			if (steps.Count == 0) {
-				done("No change", null);
-				return null;
-			}
 			return Bulk.Sequence(err => done(null, err), steps);
 		}
 	}

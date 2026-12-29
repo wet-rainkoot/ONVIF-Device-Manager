@@ -665,7 +665,8 @@ namespace odm.controllers {
 		}
 		IEnumerable<FSharpAsync<Unit>> LoadStreamInfoNVT(ChannelLinkEventArgs args, StreamInfoHelper parent) {
 			StreamInfoArgs strInfoArgs = new StreamInfoArgs(args.session);
-			strInfoArgs.encoderResolution = new Size(args.profile.videoEncoderConfiguration.resolution.width, args.profile.videoEncoderConfiguration.resolution.height);
+			var displaySize = Media2Video.DisplaySize(args.profile);
+			strInfoArgs.encoderResolution = new Size(displaySize.width, displaySize.height);
 
 			var strsetup = new StreamSetup() {
 				stream = StreamType.rtpUnicast,

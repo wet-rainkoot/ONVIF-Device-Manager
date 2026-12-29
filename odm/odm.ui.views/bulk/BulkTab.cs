@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using utils;
 
 namespace odm.ui.bulk {
@@ -26,6 +27,10 @@ namespace odm.ui.bulk {
 		readonly TextBlock summary;
 		bool loadedOnce;
 		bool applying;
+		int saving;				// cells being saved
+		Action afterSaving;		// the button pressed while a cell was still being saved
+		readonly Button extraButton;
+		readonly BulkChange apply, extra;
 
 		public BulkTab(BulkCategory category, IList<BulkCamera> cameras, BulkQueue queue) {
 			this.category = category;
@@ -49,7 +54,11 @@ namespace odm.ui.bulk {
 			var actions = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(8, 6, 0, 0), MinWidth = 150 };
 			DockPanel.SetDock(actions, Dock.Right);
 			applyButton = new Button { Content = category.ApplyLabel, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), FontWeight = FontWeights.SemiBold };
-			applyButton.Click += (s, e) => Bulk.Safely(this, category.Title, Apply);
+			apply = new BulkChange {
+				Prepare = category.PrepareApply, Describe = category.Describe, Apply = category.Apply, Finished = category.OnApplyFinished,
+				IsDisruptive = category.IsDisruptive, Reload = category.ReloadAfterApply
+			};
+			applyButton.Click += (s, e) => Bulk.Safely(this, category.Title, () => Run(apply));
 			if (!category.CanApply)
 				applyButton.Visibility = Visibility.Collapsed;
 			reloadButton = new Button { Content = "Reload", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Read the values from the cameras again" };
@@ -60,6 +69,12 @@ namespace odm.ui.bulk {
 			copy.Click += (s, e) => Bulk.Safely(this, category.Title, CopyTable);
 			summary = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 0), MaxWidth = 180 };
 			actions.Children.Add(applyButton);
+			extra = category.Extra;
+			if (extra != null) {
+				extraButton = new Button { Content = extra.Label, ToolTip = extra.ToolTip, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4) };
+				extraButton.Click += (s, e) => Bulk.Safely(this, category.Title, () => Run(extra));
+				actions.Children.Add(extraButton);
+			}
 			actions.Children.Add(reloadButton);
 			actions.Children.Add(selectFailed);
 			actions.Children.Add(copy);
@@ -76,8 +91,23 @@ namespace odm.ui.bulk {
 
 		public BulkCategory Category { get { return category; } }
 
-		/// <summary>An apply is still sending changes to cameras.</summary>
-		public bool IsApplying { get { return applying; } }
+		public IEnumerable<BulkRow> Rows { get { return rows; } }
+		public DataGrid Grid { get { return grid; } }
+
+		/// <summary>Asks before a change is sent: the question, and whether it interrupts the cameras.</summary>
+		public Func<string, bool, bool> Confirm;
+
+		/// <summary>A change here altered what other tabs show.</summary>
+		public event Action OtherTabsChanged;
+
+		/// <summary>The tab reads its values again when next shown.</summary>
+		public void Invalidate() { loadedOnce = false; }
+
+		/// <summary>Changes are still being sent to cameras.</summary>
+		public bool IsApplying { get { return applying || saving > 0; } }
+
+		/// <summary>Finishes a cell still being edited, which saves it.</summary>
+		public void CommitEdits() { grid.CommitEdit(DataGridEditingUnit.Row, true); }
 
 		DataGrid CreateGrid() {
 			var g = new DataGrid {
@@ -92,6 +122,7 @@ namespace odm.ui.bulk {
 				ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader,
 				GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
 				HorizontalGridLinesBrush = Brushes.Gainsboro,
+				FrozenColumnCount = 3,	// the tick box, name and address stay in view when scrolling
 				ItemsSource = rows
 			};
 
@@ -110,11 +141,8 @@ namespace odm.ui.bulk {
 
 			g.Columns.Add(TextColumn(new BulkColumn("Camera", "Camera.Name", 150)));
 			g.Columns.Add(TextColumn(new BulkColumn("Address", "Camera.Address", 110)));
-			g.Columns.Add(TextColumn(new BulkColumn("Model", "Camera.Model", 110)));
-			foreach (var c in category.Columns)
-				g.Columns.Add(TextColumn(c));
-
-			var status = TextColumn(new BulkColumn("Status", "Status", 260));
+			// Next to the camera, so what a save or an apply did is in view on every tab.
+			var status = TextColumn(new BulkColumn("Status", "Status", 200));
 			var style = new Style(typeof(TextBlock));
 			style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding("Status")));
 			style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
@@ -125,6 +153,36 @@ namespace odm.ui.bulk {
 			AddStateColor(style, RowState.Offline, Brushes.Gray);
 			status.ElementStyle = style;
 			g.Columns.Add(status);
+			g.Columns.Add(TextColumn(new BulkColumn("Model", "Camera.Model", 110)));
+			if (category.RowActionLabel != null) {
+				var button = new FrameworkElementFactory(typeof(Button));
+				button.SetValue(ContentControl.ContentProperty, category.RowActionLabel);
+				button.SetValue(Control.PaddingProperty, new Thickness(6, 0, 6, 0));
+				button.SetBinding(UIElement.IsEnabledProperty, new Binding("Camera.CanWork"));
+				button.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => {
+					var row = ((FrameworkElement)s).DataContext as BulkRow;
+					if (row != null) Bulk.Safely(this, category.Title, () => RunRowAction(row));
+				}));
+				g.Columns.Add(new DataGridTemplateColumn { Header = string.Empty, CellTemplate = new DataTemplate { VisualTree = button } });
+			}
+			foreach (var c in category.Columns)
+				g.Columns.Add(TextColumn(c));
+			g.BeginningEdit += (s, e) => {
+				var row = e.Row.Item as BulkRow;
+				e.Cancel = row == null || !row.IsLoaded || row.Pending > 0 || !row.Camera.CanWork;
+			};
+			g.CellEditEnding += (s, e) => Bulk.Safely(this, category.Title, () => CellEditEnding(e));
+			// Clicking outside the grid leaves the cell too, which DataGrid doesn't treat as the end
+			// of an edit. Switching to another program is not leaving it: that would save half a word.
+			g.IsKeyboardFocusWithinChanged += (s, e) => {
+				if (g.IsKeyboardFocusWithin) return;
+				Dispatcher.BeginInvoke(new Action(() => {
+					var window = Window.GetWindow(this);
+					if (window != null && window.IsActive && !g.IsKeyboardFocusWithin)
+						Bulk.Safely(this, category.Title, CommitEdits);
+				}), DispatcherPriority.Input);
+			};
+
 			return g;
 		}
 
@@ -135,10 +193,8 @@ namespace odm.ui.bulk {
 		}
 
 		static DataGridTextColumn TextColumn(BulkColumn c) {
-			var binding = new Binding(c.Path) {
-				Mode = c.Editable ? BindingMode.TwoWay : BindingMode.OneWay,
-				UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
-			};
+			// The default trigger lets the grid write the value on commit and drop it on Esc.
+			var binding = new Binding(c.Path) { Mode = c.Editable ? BindingMode.TwoWay : BindingMode.OneWay };
 			var col = new DataGridTextColumn {
 				Header = c.Editable ? c.Header + " ✎" : c.Header,
 				Binding = binding,
@@ -174,11 +230,13 @@ namespace odm.ui.bulk {
 			}
 			if (!keepStatus)
 				row.SetBusy("Reading…");
+			row.Pending++;
 			queue.Add(done => {
 				bool reported = false;
 				Action<Exception> finished = err => {
 					if (reported) return;	// a tab reports each read once
 					reported = true;
+					row.Pending--;
 					if (err == null) {
 						row.IsLoaded = true;
 						row.NotOffered = false;
@@ -212,9 +270,73 @@ namespace odm.ui.bulk {
 			});
 		}
 
-		void Apply() {
-			// A cell still being edited must reach its row before we read it.
-			grid.CommitEdit(DataGridEditingUnit.Row, true);
+		void RunRowAction(BulkRow row) {
+			if (!row.Camera.CanWork || row.Pending > 0) return;
+			if (category.RunRowAction(row, Window.GetWindow(this)))
+				LoadRow(row, keepStatus: false);
+		}
+
+		/// <summary>A cell was left or Enter pressed: saves it to its own camera if it changed.</summary>
+		void CellEditEnding(DataGridCellEditEndingEventArgs e) {
+			if (e.EditAction != DataGridEditAction.Commit) return;
+			var row = e.Row.Item as BulkRow;
+			var box = e.EditingElement as TextBox;
+			if (row == null || box == null) return;
+			var path = e.Column.SortMemberPath;
+			var property = row.GetType().GetProperty(path);
+			var old = (string)property.GetValue(row, null) ?? string.Empty;
+			var text = (box.Text ?? string.Empty).Trim();
+			if (text == old.Trim()) return;
+			var problem = category.CheckCell(row, path, text);
+			if (problem != null) {
+				box.Text = old;
+				row.SetWarning("Not saved: " + problem);
+				return;
+			}
+			var column = category.Columns.First(c => c.Path == path).Header;
+			row.Pending++;
+			saving++;
+			row.SetBusy("Saving…");
+			// After this event the grid still writes the text to the row; start once it has.
+			Dispatcher.BeginInvoke(new Action(() => queue.Add(done => {
+				bool reported = false;
+				Action<string, Exception> finished = (note, err) => {
+					if (reported) return;
+					reported = true;
+					row.Pending--;
+					saving--;
+					if (err != null) {
+						// Show what the camera still has, not what it refused.
+						property.SetValue(row, old, null);
+						row.SetFailed(column + " not saved: ", err);
+					} else {
+						row.SetOk(note ?? column + " saved");
+						LoadRow(row, keepStatus: true);
+					}
+					done();
+					if (saving == 0 && afterSaving != null) {
+						var next = afterSaving;
+						afterSaving = null;
+						Bulk.Safely(this, category.Title, next);
+					}
+				};
+				try {
+					return category.SaveCell(row, path, text, finished);
+				} catch (Exception err) {
+					dbg.Error(err);
+					finished(null, err);
+					return null;
+				}
+			})));
+		}
+
+		void Run(BulkChange change) {
+			// A cell still being edited is saved first, then the change to the ticked cameras.
+			CommitEdits();
+			if (saving > 0) {
+				afterSaving = () => Run(change);
+				return;
+			}
 			if (applying) return;
 			var owner = Window.GetWindow(this);
 			var targets = rows.Where(r => r.Camera.IsSelected && r.Camera.CanWork && !r.NotOffered).ToList();
@@ -231,21 +353,21 @@ namespace odm.ui.bulk {
 					category.Title, MessageBoxButton.OK, MessageBoxImage.Information);
 				return;
 			}
-			var problem = category.PrepareApply(targets);
+			var problem = change.Prepare(targets);
 			if (problem != null) {
 				MessageBox.Show(owner, problem, category.Title, MessageBoxButton.OK, MessageBoxImage.Warning);
 				return;
 			}
-			var question = string.Format("{0}.\n\nSelected: {1} camera{2}.{3} Continue?",
-				Capitalize(category.Describe()), targets.Count, targets.Count == 1 ? "" : "s",
+			var details = change.Details != null ? change.Details() + "\n\n" : string.Empty;
+			var question = string.Format("{0}.\n\n{1}Selected: {2} camera{3}.{4} Continue?",
+				Capitalize(change.Describe()), details, targets.Count, targets.Count == 1 ? "" : "s",
 				skipped > 0 ? string.Format(" {0} other selected camera{1} don't offer this and will be skipped.", skipped, skipped == 1 ? "" : "s") : "");
-			var answer = MessageBox.Show(owner, question, category.Title, MessageBoxButton.YesNo,
-				category.IsDisruptive ? MessageBoxImage.Warning : MessageBoxImage.Question);
-			if (answer != MessageBoxResult.Yes) return;
+			bool confirmed = Confirm != null ? Confirm(question, change.IsDisruptive)
+				: MessageBox.Show(owner, question, category.Title, MessageBoxButton.YesNo,
+					change.IsDisruptive ? MessageBoxImage.Warning : MessageBoxImage.Question) == MessageBoxResult.Yes;
+			if (!confirmed) return;
 
-			applying = true;
-			applyButton.IsEnabled = false;
-			reloadButton.IsEnabled = false;
+			SetApplying(true);
 			int remaining = targets.Count, succeeded = 0, failed = 0;
 			summary.Text = string.Format("Applying… 0 of {0} done", targets.Count);
 
@@ -266,18 +388,18 @@ namespace odm.ui.bulk {
 								row.SetOk((note ?? "Applied") + ". " + row.Camera.StaleReason);
 							else
 								row.SetOk(note ?? "Applied");
-							if (category.ReloadAfterApply)
+							if (change.Reload)
 								LoadRow(row, keepStatus: true);
 						}
 						remaining--;
 						if (remaining == 0)
-							FinishApply(succeeded, failed);
+							FinishApply(change, succeeded, failed);
 						else
 							summary.Text = string.Format("Applying… {0} of {1} done", targets.Count - remaining, targets.Count);
 						done();
 					};
 					try {
-						return category.Apply(row, finished);
+						return change.Apply(row, finished);
 					} catch (Exception err) {
 						dbg.Error(err);
 						finished(null, err);
@@ -287,18 +409,24 @@ namespace odm.ui.bulk {
 			}
 		}
 
-		void FinishApply(int succeeded, int failed) {
-			applying = false;
-			applyButton.IsEnabled = true;
-			reloadButton.IsEnabled = true;
+		void SetApplying(bool value) {
+			applying = value;
+			applyButton.IsEnabled = reloadButton.IsEnabled = !value;
+			if (extraButton != null) extraButton.IsEnabled = !value;
+		}
+
+		void FinishApply(BulkChange change, int succeeded, int failed) {
+			SetApplying(false);
+			// A failed change may still have altered something.
+			if (change.ChangesOtherTabs && OtherTabsChanged != null) OtherTabsChanged();
 			var text = string.Format("Applied to {0} camera{1}", succeeded, succeeded == 1 ? "" : "s");
 			if (failed > 0)
 				text += string.Format(", {0} failed. Use Select failed to retry them.", failed);
 			else
 				text += ".";
-			var extra = category.OnApplyFinished(succeeded, failed);
-			if (!string.IsNullOrEmpty(extra))
-				text += " " + extra;
+			var more = change.Finished != null ? change.Finished(succeeded, failed) : null;
+			if (!string.IsNullOrEmpty(more))
+				text += " " + more;
 			summary.Text = text;
 		}
 
@@ -320,7 +448,7 @@ namespace odm.ui.bulk {
 		}
 
 		void CopyTable() {
-			grid.CommitEdit(DataGridEditingUnit.Row, true);
+			CommitEdits();
 			var previous = grid.SelectedItems.Cast<object>().ToList();
 			grid.SelectAll();
 			ApplicationCommands.Copy.Execute(null, grid);

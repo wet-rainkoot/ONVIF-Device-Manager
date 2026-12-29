@@ -1,8 +1,8 @@
 # On-Screen Display (OSD)
 
 ODM can read and change the text cameras burn into their video: a name or other text, and the
-date and time. Used by the OSD tab of Bulk edit and by each channel's **On-screen display (OSD)**
-link. See [bulk-edit.md](bulk-edit.md) for the user side.
+date and time. Used by the OSD tab of Bulk edit, and by the overlay editor that tab and each
+channel's **On-screen display (OSD)** link open. See [bulk-edit.md](bulk-edit.md) for the user side.
 
 ---
 
@@ -11,7 +11,7 @@ link. See [bulk-edit.md](bulk-edit.md) for the user side.
 ONVIF defines `GetOSDs`, `GetOSDOptions`, `SetOSD`, `CreateOSD` and `DeleteOSD` in both Media1
 (`ver10/media/wsdl`) and Media2 (`ver20/media/wsdl`), with the same `tt:OSDConfiguration` type.
 ODM's generated Media proxies predate them. Regenerating the proxies would touch every media
-call, so OSD follows the precedent of the hand-written Media2 proxy in `onvif.services.cs`:
+call, so they are built by hand (`Media2Video.cs` does the same for H.265 encoder settings):
 
 - `onvif/onvif.services/Osd.cs`: `OsdXml` builds each request body and parses each reply
   with LINQ to XML. Replies are matched by element local name, so a vendor that binds the
@@ -31,14 +31,24 @@ been carried out.
 ## Changing an OSD keeps what ODM doesn't model
 
 `SetOSD` sends the camera's own element back, as read by `GetOSDs`, with only the fields ODM edits
-changed: position, text type, plain text, date/time formats and font size. Colours, custom
-coordinates, `IsPersistentText` and vendor extensions are kept. New children are inserted in
+changed: position, text type, plain text, date/time formats and font size. Colours,
+`IsPersistentText` and vendor extensions are kept. New children are inserted in
 schema order.
+
+## Custom positions
+
+Some cameras (Dahua-based ones, for example) offer only the `Custom` position, with coordinates
+from -1 to 1. Picking a corner for such a camera sends coordinates near that corner
+(`OsdRules.CornerCoordinates`). How much room a text needs depends on the camera's font, so
+these are approximate; the overlay editor takes exact X and Y. Overlays stay where they are
+unless a corner is picked.
 
 ## Testing
 
 - `odm/odm.tests/OsdAndCapabilitiesTests.cs` covers request shapes, reply parsing, update in
   place, schema order and options.
+- `H265CameraTests.cs` and `BulkWindowTests.cs` run the session, the OSD tab and the overlay editor
+  against `FakeCamera`, which takes only custom positions.
 - The session calls were also run under Mono against a fake camera: with Media2 refusing (each call
   fell back to Media1) and with Media2 answering (Media1 untouched). Mono's WCF can't attach the
   WS-Security login, so that run was anonymous; the login uses the same code as every other call.

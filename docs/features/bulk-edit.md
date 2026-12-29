@@ -23,23 +23,29 @@ The window is modal. When it closes after a change the device list only shows af
   manufacturer and model. Cameras ODM couldn't connect to are listed but can't be ticked.
 - **One tab per ONVIF page.** Each tab reads its values from every camera when first shown, in a
   grid with the camera's name, address and model, the page's values, and a Status column.
-- **Under the grid**, the tab's editor says what to change. **Apply** asks for confirmation,
+- **Cells marked ✎** (name, location, hostname, OSD text) change one camera: double-click, type,
+  and it saves to that camera on Enter or on leaving the cell. Esc cancels. The camera needn't be
+  ticked. If the camera refuses, the cell goes back to what the camera has and Status says why.
+- **Under the grid**, the tab's editor changes many cameras. **Apply** asks for confirmation,
   then sends the change to every ticked camera. Each row shows its own result: green for applied,
   orange for applied with a note (a value limited to the camera's range), red for failed.
+- **Copy text to names** (OSD tab) gives each ticked camera's ONVIF name and hostname the text it
+  shows on its video, often the only name a person chose. The prompt lists what each camera would
+  be called. See "Copying the OSD text to names" below.
 - **Select failed** ticks just the cameras whose last action failed, to retry them.
 - **Copy table** copies every row with headers, to paste into a spreadsheet.
 
 | Tab | Shows | Changes |
 |---|---|---|
 | Capabilities | ONVIF profiles claimed (S, T, G, M…), services and versions, and for each feature whether its read call works: ✓, ✗ with the camera's reason, or — not offered | Nothing: read-only |
-| Identification | Name, location, firmware, serial, hardware, MAC, IP | Name and location, edited per cell, or one location for all |
+| Identification | Name, location, firmware, serial, hardware, MAC, IP | Name and location per cell, or one location for all |
 | Date & time | Time zone, DST, NTP/manual clock, camera time, clock offset from this PC, time servers | Time zone and DST; optionally set clocks to this PC's time, or switch to NTP with a given server |
 | Network | Hostname, IP addresses, MAC, DNS, time servers, ports, discovery mode | Hostname (per cell), DNS servers, time servers, discovery mode |
 | Users | The login ODM signs in with; every user on the camera | One user's password on all ticked cameras, creating the user where missing if asked |
 | Video streaming | Profile 1, 2 or 3: encoding, resolution, frame rate, bitrate, GOP, quality | Any of resolution, frame rate, bitrate, GOP, quality |
-| Imaging | Brightness, contrast, saturation, sharpness, IR cut filter, WDR, backlight compensation | Any of those |
+| Imaging | Brightness, contrast, saturation, sharpness, IR cut filter, WDR, backlight compensation, anti-flicker (50/60 Hz, Dahua-based cameras only) | Any of those |
 | Motion | The motion module or rule with a Sensitivity setting on profile 1 (e.g. `tt:CellMotionEngine`), and the motion rule's alarm delays | Sensitivity, alarm on/off delays |
-| OSD | Text overlay and position, date/time overlay, formats and position, other overlays, what the camera allows | Show each camera's name, one text, or per-cell text; show the date/time; remove either |
+| OSD | Text overlay and position, date/time overlay, formats and position, other overlays, what the camera allows | Text per cell; each camera's ONVIF name or one text for all; show the date/time; remove either; **Edit overlays…** for every overlay on one camera |
 | Maintenance | Firmware, hardware, serial | Reboot |
 
 Firmware upgrade and settings restore for many cameras already have their own windows (Batch
@@ -47,8 +53,8 @@ upgrade and Batch restore, under Background tasks), so Maintenance doesn't repea
 
 A camera that doesn't offer a tab's feature at all (no analytics configuration, no OSD over
 ONVIF) shows a grey **Not offered** status rather than a failure, and Apply skips it. Each
-channel's link list also has **On-screen display (OSD)**, which opens the OSD tab for just that
-camera and that channel's video source.
+channel's link list also has **On-screen display (OSD)**, which opens the overlay editor for that
+channel's video source.
 
 ---
 
@@ -62,7 +68,8 @@ Each tab sends the same ONVIF requests as the matching page, built the same way:
   would send for the same choice (`TimeZoneViewModel`, including `custom-time-zones.xml`).
   "Keep each camera's clock setting" keeps NTP cameras on NTP, and sends manual cameras their
   own clock, moved on by the time since it was read.
-- **Video streaming** keeps the encoding, and limits frame rate, GOP and quality to the ranges
+- **Video streaming** keeps the encoding (H.265 included, see
+  [h265-hevc.md](h265-hevc.md)), and limits frame rate, GOP and quality to the ranges
   from `GetVideoEncoderConfigurationOptions`, as `VideoSettingsActivity` does. A resolution the
   camera doesn't offer is an error for that camera rather than a guess.
 - **Imaging** reads the current `ImagingSettings20`, changes only the chosen fields, and writes
@@ -85,6 +92,19 @@ more is sent to it, and its row says it reconnects when the device list refreshe
 this login" ticked (the default), the new login is added to the stored logins as soon as the
 first camera accepts it, so closing the window early can't strand cameras on a password ODM
 doesn't know.
+
+### Copying the OSD text to names
+
+A camera has several unrelated names: the ONVIF name (Identification tab; some cameras report only
+a brand there), the hostname (Network tab), and the text on its video. `NameCopy` copies the text
+to the other two and reads both back:
+
+- The hostname is the text with accents dropped and everything but letters and digits turned into
+  hyphens, up to 63 characters. A text with nothing usable leaves the hostname alone.
+- Where the ONVIF name is fixed, `SetIdentity` stores ODM's own name (an `odm:name:` scope) beside
+  it. The status then says that only ODM shows the new name.
+- One name failing doesn't stop the other; the status says which one failed.
+- Other tabs read their values again when next opened, and the device list refreshes on close.
 
 ### Not editable in bulk: IP addresses and gateways
 
@@ -109,10 +129,12 @@ needs no locks.
 | `odm/odm.ui.views/bulk/*Category.cs` | One class per tab |
 | `odm/odm.ui.views/bulk/BulkFormat.cs`, `BulkForm.cs` | Display text and editor layout helpers |
 | `odm/odm.ui.views/bulk/BulkOnvif.cs` | Reading claimed profiles, service names, event topics and motion configs |
+| `odm/odm.ui.views/bulk/OsdEditorWindow.cs`, `OsdRules.cs` | The overlay editor; what a camera allows and where corners go |
 | `odm/odm.tests/BulkEditTests.cs`, `OsdAndCapabilitiesTests.cs` | Queue, call-combining, formatting, OSD XML and capability parsing tests |
+| `odm/odm.tests/BulkWindowTests.cs`, `FakeCamera.cs` | Opens the real windows against an in-process camera: every tab loads, cells and overlays save. CI uploads the screenshots as `ui-screenshots` |
 
 To add a tab, subclass `BulkCategory` (columns, `Load`, editor, `PrepareApply`, `Describe`,
-`Apply`) and add it to the list in `BulkEditWindow`.
+`Apply`, `SaveCell` for editable columns, and `Extra` for a second button) and add it to the list in `BulkEditWindow`.
 
 ---
 
@@ -124,9 +146,8 @@ See also [osd.md](osd.md) for how the OSD calls are made, and
 ## Known limitations
 
 - The window's text is English only; it isn't in the localization files yet.
-- Video streaming uses the Media1 encoder calls, as the Video streaming page does. On cameras
-  that expose H.265 only through Media2, rate settings are applied as H.264 settings, the same
-  as on that page.
+- Anti-flicker works only on Dahua-based cameras, through their own web API; see
+  [anti-flicker.md](anti-flicker.md).
 - Imaging uses each camera's first video source; Motion and OSD use profile 1 (the OSD link on a
   channel uses that channel's video source).
 - The Motion tab changes settings the camera already has; it doesn't create a motion module or

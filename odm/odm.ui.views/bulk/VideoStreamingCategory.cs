@@ -73,13 +73,31 @@ namespace odm.ui.bulk {
 			}
 		}
 
-		static int GovOf(Onvif.VideoEncoderConfiguration vec) {
-			switch (vec.encoding) {
-				case Onvif.VideoEncoding.h264: return vec.h264 != null ? vec.h264.govLength : 0;
-				case Onvif.VideoEncoding.mpeg4: return vec.mpeg4 != null ? vec.mpeg4.govLength : 0;
-				case Onvif.VideoEncoding.h265: return vec.h265 != null ? vec.h265.govLength : 0;
-				default: return 0;
-			}
+		/// <summary>
+		/// The chosen profile with its encoder's true settings. Media1 can call an H.265 stream
+		/// H264, so Media2's record is used where it says H.265.
+		/// </summary>
+		IDisposable ReadProfile(BulkRow row, Action<Onvif.Profile> next, Action<Exception> fail) {
+			var s = row.Camera.Session;
+			var chain = new SerialDisposable();
+			chain.Disposable = Bulk.Call(s.GetProfiles(), profiles => {
+				var profile = PickProfile(profiles);
+				var vec = profile.videoEncoderConfiguration;
+				if (vec.encoding == Onvif.VideoEncoding.h265 && vec.resolution != null) {
+					next(profile);
+					return;
+				}
+				chain.Disposable = Bulk.Call(s.GetVideoEncoderConfigurationsMedia2(), encoders => {
+					var media2 = (encoders ?? new Onvif.VideoEncoderConfiguration[0]).FirstOrDefault(e => e != null && e.token == vec.token);
+					if (media2 != null && media2.encoding == Onvif.VideoEncoding.h265)
+						Onvif.Media2Video.Fill(vec, media2);
+					if (vec.resolution == null)
+						fail(new Exception("The camera didn't report this stream's settings"));
+					else
+						next(profile);
+				}, fail);
+			}, fail);
+			return chain;
 		}
 
 		Onvif.Profile PickProfile(Onvif.Profile[] profiles) {
@@ -93,21 +111,14 @@ namespace odm.ui.bulk {
 
 		public override IDisposable Load(BulkRow r, Action<Exception> done) {
 			var row = (Row)r;
-			return Bulk.Call(row.Camera.Session.GetProfiles(), profiles => {
-				Onvif.Profile profile;
-				try {
-					profile = PickProfile(profiles);
-				} catch (Exception err) {
-					done(err);
-					return;
-				}
+			return ReadProfile(row, profile => {
 				var vec = profile.videoEncoderConfiguration;
 				row.Profile = profile.name;
 				row.Encoding = EncodingName(vec.encoding);
 				row.Resolution = vec.resolution != null ? vec.resolution.width + "x" + vec.resolution.height : string.Empty;
 				row.FrameRate = vec.rateControl != null ? vec.rateControl.frameRateLimit.ToString() : string.Empty;
 				row.Bitrate = vec.rateControl != null ? vec.rateControl.bitrateLimit.ToString() : string.Empty;
-				var g = GovOf(vec);
+				var g = Onvif.Media2Video.GovLength(vec);
 				row.Gov = g > 0 ? g.ToString() : string.Empty;
 				row.Quality = BulkInput.Format(vec.quality);
 				foreach (var p in new[] { "Profile", "Encoding", "Resolution", "FrameRate", "Bitrate", "Gov", "Quality" })
@@ -184,9 +195,7 @@ namespace odm.ui.bulk {
 				case Onvif.VideoEncoding.mpeg4:
 					return options.mpeg4 == null ? null : new Limits { Resolutions = options.mpeg4.resolutionsAvailable, FrameRate = options.mpeg4.frameRateRange, Gov = options.mpeg4.govLengthRange };
 				case Onvif.VideoEncoding.h265:
-					if (options.h265 != null)
-						return new Limits { Resolutions = options.h265.resolutionsAvailable, FrameRate = options.h265.frameRateRange, Gov = options.h265.govLengthRange };
-					goto case Onvif.VideoEncoding.h264;
+					return options.h265 == null ? null : new Limits { Resolutions = options.h265.resolutionsAvailable, FrameRate = options.h265.frameRateRange, Gov = options.h265.govLengthRange };
 				case Onvif.VideoEncoding.h264:
 				default:
 					return options.h264 == null ? null : new Limits { Resolutions = options.h264.resolutionsAvailable, FrameRate = options.h264.frameRateRange, Gov = options.h264.govLengthRange };
@@ -206,14 +215,7 @@ namespace odm.ui.bulk {
 			var s = row.Camera.Session;
 			var chain = new SerialDisposable();
 			Action<Exception> fail = err => done(null, err);
-			chain.Disposable = Bulk.Call(s.GetProfiles(), profiles => {
-				Onvif.Profile profile;
-				try {
-					profile = PickProfile(profiles);
-				} catch (Exception err) {
-					fail(err);
-					return;
-				}
+			chain.Disposable = ReadProfile(row, profile => {
 				var vec = profile.videoEncoderConfiguration;
 				// As the single-camera page does: options for the configuration, no profile token.
 				chain.Disposable = Bulk.Call(s.GetVideoEncoderConfigurationOptions(vec.token, null), options => {

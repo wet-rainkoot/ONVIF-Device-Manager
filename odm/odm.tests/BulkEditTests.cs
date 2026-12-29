@@ -210,6 +210,24 @@ namespace odm.tests
         }
 
         [TestMethod]
+        public void Sequence_AStepThatFinishesAtOnce_DoesNotCancelTheNext()
+        {
+            // Regression: copying a name a camera already had never finished.
+            var second = new Flag();
+            Action<Exception> finishSecond = null;
+            Exception result = new Exception("not called");
+            var all = Bulk.Sequence(e => result = e, new List<Func<Action<Exception>, IDisposable>> {
+                d => { d(null); return null; },
+                d => { finishSecond = d; return second; }
+            });
+            Assert.IsFalse(second.Disposed, "the second step is still running");
+            finishSecond(null);
+            Assert.IsNull(result);
+            all.Dispose();
+            Assert.IsTrue(second.Disposed);
+        }
+
+        [TestMethod]
         public void Sequence_AllSucceed_ReportsNull()
         {
             Exception result = new Exception("not called");
