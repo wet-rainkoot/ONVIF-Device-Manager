@@ -281,7 +281,34 @@ namespace odm.ui.bulk {
 	public static class Bulk {
 		/// <summary>Runs an ONVIF call; both callbacks run on the UI thread.</summary>
 		public static IDisposable Call<T>(FSharpAsync<T> op, Action<T> onSuccess, Action<Exception> onError) {
-			return op.ObserveOnCurrentDispatcher().Subscribe(onSuccess, onError);
+			return op.ObserveOnCurrentDispatcher().Subscribe(Guard(onSuccess, onError), onError);
+		}
+
+		/// <summary>
+		/// Wraps a reply handler so a mistake while reading one camera's reply (an unexpected
+		/// null, a vendor quirk) reaches onError, and shows as that camera's failure, instead of
+		/// escaping on the UI thread and closing ODM.
+		/// </summary>
+		public static Action<T> Guard<T>(Action<T> onSuccess, Action<Exception> onError) {
+			return value => {
+				try {
+					onSuccess(value);
+				} catch (Exception err) {
+					dbg.Error(err);
+					onError(err);
+				}
+			};
+		}
+
+		/// <summary>Runs a button's action, showing an error instead of closing ODM.</summary>
+		public static void Safely(DependencyObject owner, string title, Action action) {
+			try {
+				action();
+			} catch (Exception err) {
+				dbg.Error(err);
+				MessageBox.Show(owner != null ? Window.GetWindow(owner) : null,
+					"Something went wrong: " + Describe(err), title, MessageBoxButton.OK, MessageBoxImage.Error);
+			}
 		}
 
 		/// <summary>
@@ -304,7 +331,11 @@ namespace odm.ui.bulk {
 					else if (errors.Count == parts.Length) done(errors[0]);
 					else done(new PartialLoadException(errors[0]));
 				};
-				disposables.Add(part(partDone));
+				// A part that finished at once (a feature the camera doesn't offer) has nothing
+				// to cancel and returns null, which CompositeDisposable.Add rejects.
+				var running = part(partDone);
+				if (running != null)
+					disposables.Add(running);
 			}
 			return disposables;
 		}

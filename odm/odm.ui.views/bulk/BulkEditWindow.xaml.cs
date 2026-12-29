@@ -78,17 +78,17 @@ namespace odm.ui.bulk {
 			}
 			tabs.SelectionChanged += (s, e) => {
 				if (e.OriginalSource != tabs) return;	// a DataGrid inside a tab raises this too
-				LoadSelectedTab();
+				Bulk.Safely(this, Title, LoadSelectedTab);
 			};
 
 			btSelectAll.Click += (s, e) => { foreach (var c in cameras) c.IsSelected = true; };
 			btSelectNone.Click += (s, e) => { foreach (var c in cameras) c.IsSelected = false; };
-			btSelectMatching.Click += (s, e) => SelectMatching();
+			btSelectMatching.Click += (s, e) => Bulk.Safely(this, Title, SelectMatching);
 			cbManufacturer.SelectionChanged += (s, e) => FillModels();
 			FillManufacturers();
 			UpdateSelectionSummary();
 
-			Loaded += (s, e) => LoadSelectedTab();
+			Loaded += (s, e) => Bulk.Safely(this, Title, LoadSelectedTab);
 			Closing += (s, e) => {
 				bool applying = tabs.Items.OfType<TabItem>().Select(t => t.Content).OfType<BulkTab>().Any(t => t.IsApplying);
 				if (applying && MessageBox.Show(this,
