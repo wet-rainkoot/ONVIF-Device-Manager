@@ -6,6 +6,8 @@ on:
   push:
     branches: [ "development" ]
     tags: ['v*']
+  # Adds a "Run workflow" button on the Actions tab, to build any branch on demand.
+  workflow_dispatch:
 
 jobs:
 
