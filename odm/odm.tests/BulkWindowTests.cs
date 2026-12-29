@@ -244,8 +244,8 @@ namespace odm.tests
                     var tab = Show(window, "Video streaming");
                     Find<TextBox>(tab).ElementAt(2).Text = "4096";
                     Assert.AreEqual("set bitrate 4096 kbps on profile 1 -> Applied", Apply(tab));
-                    var encoder = onvif.services.Media2Video.ParseConfiguration(camera.EncoderState("enc0"));
-                    Assert.AreEqual(onvif.services.VideoEncoding.h265, encoder.encoding);
+                    var encoder = global::onvif.services.Media2Video.ParseConfiguration(camera.EncoderState("enc0"));
+                    Assert.AreEqual(global::onvif.services.VideoEncoding.h265, encoder.encoding);
                     Assert.AreEqual(4096, encoder.rateControl.bitrateLimit);
 
                     tab = Show(window, "OSD");
