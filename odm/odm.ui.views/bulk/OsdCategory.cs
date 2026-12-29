@@ -141,6 +141,37 @@ namespace odm.ui.bulk {
 			}, done);
 		}
 
+		// --- copying the text to the camera's names ---
+
+		public override BulkChange Extra {
+			get {
+				string details = null;
+				return new BulkChange {
+					Label = "Copy text to names",
+					ToolTip = "Give each ticked camera's ONVIF name and hostname the text in its Text cell",
+					Prepare = targets => {
+						var texts = targets.Cast<Row>().Select(r => new KeyValuePair<string, string>(r.Camera.Address, TextOf(r))).ToList();
+						details = NameCopy.Preview(texts);
+						return texts.Any(t => t.Value.Length > 0) ? null : "None of the ticked cameras shows a text to copy.";
+					},
+					Describe = () => "copy each camera's OSD text to its ONVIF name and hostname",
+					Details = () => details,
+					Apply = (r, done) => {
+						var text = TextOf((Row)r);
+						if (text.Length == 0) {
+							done("No OSD text; names left as they are", null);
+							return null;
+						}
+						NeedsDeviceListRefresh = true;
+						return NameCopy.Apply(r.Camera.Session, text, done);
+					},
+					ChangesOtherTabs = true
+				};
+			}
+		}
+
+		static string TextOf(Row r) { return (r.Text ?? string.Empty).Trim(); }
+
 		// --- one camera ---
 
 		public override string RowActionLabel { get { return "Edit overlays…"; } }

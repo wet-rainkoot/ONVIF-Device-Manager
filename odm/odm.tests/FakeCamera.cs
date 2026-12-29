@@ -49,6 +49,9 @@ namespace odm.tests
         string hostname = "IPC";
         int nextOsd = 10;
 
+        /// <summary>The ONVIF name can't be changed.</summary>
+        public bool NameIsFixed;
+
         /// <summary>The web API's settings, as "VideoInOptions[0].AntiFlicker"; null: not a Dahua camera.</summary>
         public Dictionary<string, string> Web = new Dictionary<string, string> {
             { "VideoInOptions[0].AntiFlicker", "0" }, { "VideoInOptions[0].Backlight", "0" }, { "VideoInOptions[0].NightOptions.AntiFlicker", "0" },
@@ -206,9 +209,9 @@ namespace odm.tests
                     return "<tds:GetDeviceInformationResponse><tds:Manufacturer>General</tds:Manufacturer><tds:Model>IPC-Color4K-T</tds:Model>" +
                         "<tds:FirmwareVersion>2.860</tds:FirmwareVersion><tds:SerialNumber>ABC123</tds:SerialNumber><tds:HardwareId>1.00</tds:HardwareId></tds:GetDeviceInformationResponse>";
                 case "GetScopes":
-                    return "<tds:GetScopesResponse>" + string.Concat(scopes.Select(s => "<tds:Scopes><tt:ScopeDef>Configurable</tt:ScopeDef><tt:ScopeItem>" + s + "</tt:ScopeItem></tds:Scopes>").ToArray()) + "</tds:GetScopesResponse>";
+                    return "<tds:GetScopesResponse>" + string.Concat(scopes.Select(s => "<tds:Scopes><tt:ScopeDef>" + (IsFixed(s) ? "Fixed" : "Configurable") + "</tt:ScopeDef><tt:ScopeItem>" + s + "</tt:ScopeItem></tds:Scopes>").ToArray()) + "</tds:GetScopesResponse>";
                 case "SetScopes":
-                    scopes = r.Body.Elements().Select(e => e.Value).ToList();
+                    scopes = scopes.Where(IsFixed).Concat(r.Body.Elements().Select(e => e.Value)).ToList();
                     return "<tds:SetScopesResponse/>";
                 case "GetUsers":
                     return "<tds:GetUsersResponse><tds:User><tt:Username>admin</tt:Username><tt:UserLevel>Administrator</tt:UserLevel></tds:User></tds:GetUsersResponse>";
@@ -233,6 +236,8 @@ namespace odm.tests
                     return null;
             }
         }
+
+        bool IsFixed(string scope) { return NameIsFixed && scope.StartsWith("onvif://www.onvif.org/name/"); }
 
         string Service(string ns, string path)
         {

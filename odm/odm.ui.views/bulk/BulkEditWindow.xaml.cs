@@ -56,6 +56,10 @@ namespace odm.ui.bulk {
 			};
 			foreach (var category in categories) {
 				var tab = new BulkTab(category, cameras, queue);
+				tab.OtherTabsChanged += () => {
+					foreach (var other in tabs.Items.OfType<TabItem>().Select(t => t.Content).OfType<BulkTab>().Where(t => t != tab))
+						other.Invalidate();
+				};
 				tabs.Items.Add(new TabItem { Header = category.Title, Content = tab });
 			}
 			tabs.SelectionChanged += (s, e) => {

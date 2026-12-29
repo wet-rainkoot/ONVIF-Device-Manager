@@ -28,7 +28,9 @@ namespace odm.ui.bulk {
 		bool loadedOnce;
 		bool applying;
 		int saving;				// cells being saved
-		bool applyWhenSaved;	// Apply was pressed while a cell was still being saved
+		Action afterSaving;		// the button pressed while a cell was still being saved
+		readonly Button extraButton;
+		readonly BulkChange apply, extra;
 
 		public BulkTab(BulkCategory category, IList<BulkCamera> cameras, BulkQueue queue) {
 			this.category = category;
@@ -52,7 +54,11 @@ namespace odm.ui.bulk {
 			var actions = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(8, 6, 0, 0), MinWidth = 150 };
 			DockPanel.SetDock(actions, Dock.Right);
 			applyButton = new Button { Content = category.ApplyLabel, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), FontWeight = FontWeights.SemiBold };
-			applyButton.Click += (s, e) => Bulk.Safely(this, category.Title, Apply);
+			apply = new BulkChange {
+				Prepare = category.PrepareApply, Describe = category.Describe, Apply = category.Apply, Finished = category.OnApplyFinished,
+				IsDisruptive = category.IsDisruptive, Reload = category.ReloadAfterApply
+			};
+			applyButton.Click += (s, e) => Bulk.Safely(this, category.Title, () => Run(apply));
 			if (!category.CanApply)
 				applyButton.Visibility = Visibility.Collapsed;
 			reloadButton = new Button { Content = "Reload", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Read the values from the cameras again" };
@@ -63,6 +69,12 @@ namespace odm.ui.bulk {
 			copy.Click += (s, e) => Bulk.Safely(this, category.Title, CopyTable);
 			summary = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 0), MaxWidth = 180 };
 			actions.Children.Add(applyButton);
+			extra = category.Extra;
+			if (extra != null) {
+				extraButton = new Button { Content = extra.Label, ToolTip = extra.ToolTip, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 4) };
+				extraButton.Click += (s, e) => Bulk.Safely(this, category.Title, () => Run(extra));
+				actions.Children.Add(extraButton);
+			}
 			actions.Children.Add(reloadButton);
 			actions.Children.Add(selectFailed);
 			actions.Children.Add(copy);
@@ -81,6 +93,15 @@ namespace odm.ui.bulk {
 
 		public IEnumerable<BulkRow> Rows { get { return rows; } }
 		public DataGrid Grid { get { return grid; } }
+
+		/// <summary>Asks before a change is sent: the question, and whether it interrupts the cameras.</summary>
+		public Func<string, bool, bool> Confirm;
+
+		/// <summary>A change here altered what other tabs show.</summary>
+		public event Action OtherTabsChanged;
+
+		/// <summary>The tab reads its values again when next shown.</summary>
+		public void Invalidate() { loadedOnce = false; }
 
 		/// <summary>Changes are still being sent to cameras.</summary>
 		public bool IsApplying { get { return applying || saving > 0; } }
@@ -293,9 +314,10 @@ namespace odm.ui.bulk {
 						LoadRow(row, keepStatus: true);
 					}
 					done();
-					if (saving == 0 && applyWhenSaved) {
-						applyWhenSaved = false;
-						Bulk.Safely(this, category.Title, Apply);
+					if (saving == 0 && afterSaving != null) {
+						var next = afterSaving;
+						afterSaving = null;
+						Bulk.Safely(this, category.Title, next);
 					}
 				};
 				try {
@@ -308,11 +330,11 @@ namespace odm.ui.bulk {
 			})));
 		}
 
-		void Apply() {
+		void Run(BulkChange change) {
 			// A cell still being edited is saved first, then the change to the ticked cameras.
 			CommitEdits();
 			if (saving > 0) {
-				applyWhenSaved = true;
+				afterSaving = () => Run(change);
 				return;
 			}
 			if (applying) return;
@@ -331,21 +353,21 @@ namespace odm.ui.bulk {
 					category.Title, MessageBoxButton.OK, MessageBoxImage.Information);
 				return;
 			}
-			var problem = category.PrepareApply(targets);
+			var problem = change.Prepare(targets);
 			if (problem != null) {
 				MessageBox.Show(owner, problem, category.Title, MessageBoxButton.OK, MessageBoxImage.Warning);
 				return;
 			}
-			var question = string.Format("{0}.\n\nSelected: {1} camera{2}.{3} Continue?",
-				Capitalize(category.Describe()), targets.Count, targets.Count == 1 ? "" : "s",
+			var details = change.Details != null ? change.Details() + "\n\n" : string.Empty;
+			var question = string.Format("{0}.\n\n{1}Selected: {2} camera{3}.{4} Continue?",
+				Capitalize(change.Describe()), details, targets.Count, targets.Count == 1 ? "" : "s",
 				skipped > 0 ? string.Format(" {0} other selected camera{1} don't offer this and will be skipped.", skipped, skipped == 1 ? "" : "s") : "");
-			var answer = MessageBox.Show(owner, question, category.Title, MessageBoxButton.YesNo,
-				category.IsDisruptive ? MessageBoxImage.Warning : MessageBoxImage.Question);
-			if (answer != MessageBoxResult.Yes) return;
+			bool confirmed = Confirm != null ? Confirm(question, change.IsDisruptive)
+				: MessageBox.Show(owner, question, category.Title, MessageBoxButton.YesNo,
+					change.IsDisruptive ? MessageBoxImage.Warning : MessageBoxImage.Question) == MessageBoxResult.Yes;
+			if (!confirmed) return;
 
-			applying = true;
-			applyButton.IsEnabled = false;
-			reloadButton.IsEnabled = false;
+			SetApplying(true);
 			int remaining = targets.Count, succeeded = 0, failed = 0;
 			summary.Text = string.Format("Applying… 0 of {0} done", targets.Count);
 
@@ -366,18 +388,18 @@ namespace odm.ui.bulk {
 								row.SetOk((note ?? "Applied") + ". " + row.Camera.StaleReason);
 							else
 								row.SetOk(note ?? "Applied");
-							if (category.ReloadAfterApply)
+							if (change.Reload)
 								LoadRow(row, keepStatus: true);
 						}
 						remaining--;
 						if (remaining == 0)
-							FinishApply(succeeded, failed);
+							FinishApply(change, succeeded, failed);
 						else
 							summary.Text = string.Format("Applying… {0} of {1} done", targets.Count - remaining, targets.Count);
 						done();
 					};
 					try {
-						return category.Apply(row, finished);
+						return change.Apply(row, finished);
 					} catch (Exception err) {
 						dbg.Error(err);
 						finished(null, err);
@@ -387,18 +409,24 @@ namespace odm.ui.bulk {
 			}
 		}
 
-		void FinishApply(int succeeded, int failed) {
-			applying = false;
-			applyButton.IsEnabled = true;
-			reloadButton.IsEnabled = true;
+		void SetApplying(bool value) {
+			applying = value;
+			applyButton.IsEnabled = reloadButton.IsEnabled = !value;
+			if (extraButton != null) extraButton.IsEnabled = !value;
+		}
+
+		void FinishApply(BulkChange change, int succeeded, int failed) {
+			SetApplying(false);
+			// A failed change may still have altered something.
+			if (change.ChangesOtherTabs && OtherTabsChanged != null) OtherTabsChanged();
 			var text = string.Format("Applied to {0} camera{1}", succeeded, succeeded == 1 ? "" : "s");
 			if (failed > 0)
 				text += string.Format(", {0} failed. Use Select failed to retry them.", failed);
 			else
 				text += ".";
-			var extra = category.OnApplyFinished(succeeded, failed);
-			if (!string.IsNullOrEmpty(extra))
-				text += " " + extra;
+			var more = change.Finished != null ? change.Finished(succeeded, failed) : null;
+			if (!string.IsNullOrEmpty(more))
+				text += " " + more;
 			summary.Text = text;
 		}
 

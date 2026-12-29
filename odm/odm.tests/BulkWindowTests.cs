@@ -265,6 +265,40 @@ namespace odm.tests
         }
 
         [TestMethod]
+        public void CopyTextToNames_ShowsThePlan_ThenRenamesTheTickedCamera()
+        {
+            using (var camera = new FakeCamera())
+                OnUiThread(() =>
+                {
+                    var window = Open(camera);
+                    Assert.AreEqual("General", ((IdentificationCategory.Row)Show(window, "Identification").Rows.First(r => r.Camera.IsConnected)).Name);
+                    var tab = Show(window, "OSD");
+                    var row = tab.Rows.First(r => r.Camera.IsConnected);
+                    row.Camera.IsSelected = true;
+                    string asked = null;
+                    var button = Find<Button>(tab).Single(b => (string)b.Content == "Copy text to names");
+
+                    tab.Confirm = (question, disruptive) => { asked = question; return false; };
+                    button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Pump();
+                    StringAssert.Contains(asked, "192.168.193.202:  Street-Cul");
+                    Assert.AreEqual(0, camera.Requests("SetScopes").Count + camera.Requests("SetHostname").Count, "No means no");
+
+                    tab.Confirm = (question, disruptive) => true;
+                    button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    WaitUntil(() => !tab.IsApplying && row.State != RowState.Busy, "the names to copy");
+                    Assert.AreEqual("Names copied", row.Status);
+                    Assert.AreEqual("Street-Cul", camera.Hostname);
+                    Screenshot(window, "bulk-OSD-names");
+
+                    Assert.AreEqual("Street-Cul", ((IdentificationCategory.Row)Show(window, "Identification").Rows.First(r => r.Camera.IsConnected)).Name,
+                        "a tab read earlier is read again");
+                    Assert.IsTrue(window.NeedsDeviceListRefresh);
+                    window.Close();
+                });
+        }
+
+        [TestMethod]
         public void OverlayEditor_ListsEveryOverlay_ChangesAddsAndMoves()
         {
             using (var camera = new FakeCamera())

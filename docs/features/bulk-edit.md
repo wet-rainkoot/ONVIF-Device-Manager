@@ -29,6 +29,9 @@ The window is modal. When it closes after a change the device list only shows af
 - **Under the grid**, the tab's editor changes many cameras. **Apply** asks for confirmation,
   then sends the change to every ticked camera. Each row shows its own result: green for applied,
   orange for applied with a note (a value limited to the camera's range), red for failed.
+- **Copy text to names** (OSD tab) gives each ticked camera's ONVIF name and hostname the text it
+  shows on its video, often the only name a person chose. The prompt lists what each camera would
+  be called. See "Copying the OSD text to names" below.
 - **Select failed** ticks just the cameras whose last action failed, to retry them.
 - **Copy table** copies every row with headers, to paste into a spreadsheet.
 
@@ -90,6 +93,19 @@ this login" ticked (the default), the new login is added to the stored logins as
 first camera accepts it, so closing the window early can't strand cameras on a password ODM
 doesn't know.
 
+### Copying the OSD text to names
+
+A camera has several unrelated names: the ONVIF name (Identification tab; some cameras report only
+a brand there), the hostname (Network tab), and the text on its video. `NameCopy` copies the text
+to the other two and reads both back:
+
+- The hostname is the text with accents dropped and everything but letters and digits turned into
+  hyphens, up to 63 characters. A text with nothing usable leaves the hostname alone.
+- Where the ONVIF name is fixed, `SetIdentity` stores ODM's own name (an `odm:name:` scope) beside
+  it. The status then says that only ODM shows the new name.
+- One name failing doesn't stop the other; the status says which one failed.
+- Other tabs read their values again when next opened, and the device list refreshes on close.
+
 ### Not editable in bulk: IP addresses and gateways
 
 A wrong address or gateway applied to many cameras could cut them all off. The Network tab
@@ -118,7 +134,7 @@ needs no locks.
 | `odm/odm.tests/BulkWindowTests.cs`, `FakeCamera.cs` | Opens the real windows against an in-process camera: every tab loads, cells and overlays save. CI uploads the screenshots as `ui-screenshots` |
 
 To add a tab, subclass `BulkCategory` (columns, `Load`, editor, `PrepareApply`, `Describe`,
-`Apply`, and `SaveCell` for editable columns) and add it to the list in `BulkEditWindow`.
+`Apply`, `SaveCell` for editable columns, and `Extra` for a second button) and add it to the list in `BulkEditWindow`.
 
 ---
 

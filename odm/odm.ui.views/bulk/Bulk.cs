@@ -200,6 +200,26 @@ namespace odm.ui.bulk {
 		public bool Editable { get; private set; }
 	}
 
+	/// <summary>One change sent to every ticked camera: a tab's Apply, or its extra button.</summary>
+	public sealed class BulkChange {
+		public string Label, ToolTip;
+		/// <summary>Checks before anything is sent. Returns a message for the user, or null to go ahead.</summary>
+		public Func<IList<BulkRow>, string> Prepare;
+		/// <summary>What will happen, for the confirmation prompt.</summary>
+		public Func<string> Describe;
+		/// <summary>More for the prompt, such as what each camera would get; may be null.</summary>
+		public Func<string> Details;
+		/// <summary>Applies it to one camera: see BulkCategory.Apply.</summary>
+		public Func<BulkRow, Action<string, Exception>, IDisposable> Apply;
+		/// <summary>Called once every camera has finished; may be null.</summary>
+		public Func<int, int, string> Finished;
+		public bool IsDisruptive;
+		/// <summary>Read the tab's values again after a success.</summary>
+		public bool Reload;
+		/// <summary>It changes what other tabs show, so they are read again when next opened.</summary>
+		public bool ChangesOtherTabs;
+	}
+
 	/// <summary>
 	/// One tab of the bulk window: the settings of one ONVIF page across many cameras.
 	/// Every call made here is one the single-camera page makes too.
@@ -278,6 +298,9 @@ namespace odm.ui.bulk {
 		/// (names, passwords). The list is refreshed when the window closes.
 		/// </summary>
 		public bool NeedsDeviceListRefresh { get; protected set; }
+
+		/// <summary>A second change the tab offers, with a button of its own under Apply; null for none.</summary>
+		public virtual BulkChange Extra { get { return null; } }
 
 		/// <summary>Raised by a category whose editor changes what the grid shows.</summary>
 		public event Action ReloadRequested;
