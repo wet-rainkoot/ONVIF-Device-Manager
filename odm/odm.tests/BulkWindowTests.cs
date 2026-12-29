@@ -7,6 +7,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -105,15 +106,27 @@ namespace odm.tests
             return tab;
         }
 
-        /// <summary>Types into a cell the way a user does; ends the edit with Enter or Esc.</summary>
-        static void EditCell(BulkTab tab, string path, string text, bool commit)
+        static TextBox BeginEdit(BulkTab tab, string path)
         {
             var row = tab.Rows.First(r => r.Camera.IsConnected);
             var column = tab.Grid.Columns.Single(c => c.SortMemberPath == path);
             tab.Grid.Focus();
             tab.Grid.CurrentCell = new DataGridCellInfo(row, column);
             Assert.IsTrue(tab.Grid.BeginEdit(), "the cell opens for editing");
-            ((TextBox)column.GetCellContent(row)).Text = text;
+            return (TextBox)column.GetCellContent(row);
+        }
+
+        static void Press(UIElement target, Key key)
+        {
+            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target), 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
+            Pump();
+        }
+
+        /// <summary>Edits a cell and commits or cancels it.</summary>
+        static void EditCell(BulkTab tab, string path, string text, bool commit)
+        {
+            var row = tab.Rows.First(r => r.Camera.IsConnected);
+            BeginEdit(tab, path).Text = text;
             if (commit) tab.Grid.CommitEdit(DataGridEditingUnit.Row, true);
             else { tab.Grid.CancelEdit(DataGridEditingUnit.Cell); tab.Grid.CancelEdit(DataGridEditingUnit.Row); }
             Pump();
@@ -171,6 +184,76 @@ namespace odm.tests
                     EditCell(tab, "Text", "Street-N", commit: true);
                     CollectionAssert.AreEqual(new[] { "", "Street-N", "North gate" }, camera.OsdTexts, "only the overlay the cell shows");
                     Screenshot(window, "bulk-OSD-saved");
+                    window.Close();
+                });
+        }
+
+        [TestMethod]
+        public void EnterKey_AndClickingOutOfTheGrid_Save()
+        {
+            using (var camera = new FakeCamera())
+                OnUiThread(() =>
+                {
+                    var window = Open(camera);
+                    var tab = Show(window, "Network");
+                    var row = tab.Rows.First(r => r.Camera.IsConnected);
+                    var box = BeginEdit(tab, "Hostname");
+                    box.Text = "gate-1";
+                    Press(box, Key.Enter);
+                    WaitUntil(() => row.Pending == 0, "Enter to save");
+                    Assert.AreEqual("gate-1", camera.Hostname);
+
+                    window.Activate();
+                    Pump();
+                    box = BeginEdit(tab, "Hostname");
+                    box.Focus();
+                    box.Text = "gate-2";
+                    var outside = Find<Button>(window).First(b => (string)b.Content == "All");
+                    outside.Focus();
+                    Pump();
+                    Console.WriteLine("window active: " + window.IsActive);
+                    if (window.IsActive)    // no desktop focus, nothing to leave
+                    {
+                        WaitUntil(() => row.Pending == 0 && camera.Hostname == "gate-2", "leaving the grid to save");
+                        Assert.AreEqual("Hostname saved", row.Status);
+                    }
+                    window.Close();
+                });
+        }
+
+        /// <summary>What Apply does after its confirmation prompt, on the connected camera.</summary>
+        static string Apply(BulkTab tab)
+        {
+            var row = tab.Rows.First(r => r.Camera.IsConnected);
+            var problem = tab.Category.PrepareApply(new[] { row });
+            Assert.IsNull(problem, problem);
+            string result = null;
+            tab.Category.Apply(row, (note, err) => result = err != null ? "failed: " + err.Message : note ?? "Applied");
+            WaitUntil(() => result != null, "the change to apply");
+            return tab.Category.Describe() + " -> " + result;
+        }
+
+        [TestMethod]
+        public void Apply_ChangesAnH265Stream_AndPlacesText_OnThisKindOfCamera()
+        {
+            using (var camera = new FakeCamera())
+                OnUiThread(() =>
+                {
+                    var window = Open(camera);
+                    var tab = Show(window, "Video streaming");
+                    Find<TextBox>(tab).ElementAt(2).Text = "4096";
+                    Assert.AreEqual("set bitrate 4096 kbps on profile 1 -> Applied", Apply(tab));
+                    var encoder = camera.EncoderState("enc0").ToString();
+                    StringAssert.Contains(encoder, "<tt:Encoding>H265</tt:Encoding>");
+                    StringAssert.Contains(encoder, "<tt:BitrateLimit>4096</tt:BitrateLimit>");
+
+                    tab = Show(window, "OSD");
+                    var choices = Find<ComboBox>(tab).ToList();
+                    choices[0].SelectedIndex = 2;   // Show this text:
+                    Find<TextBox>(tab).First().Text = "Site 12";
+                    choices[1].SelectedIndex = 2;   // Upper right
+                    Assert.AreEqual("show \"Site 12\" at the upper right -> Applied", Apply(tab));
+                    CollectionAssert.AreEqual(new[] { "", "Site 12", "North gate" }, camera.OsdTexts);
                     window.Close();
                 });
         }

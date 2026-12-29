@@ -163,6 +163,15 @@ jobs:
         & $vstest "odm\odm.tests\bin\Any CPU\Debug\net48\odm.tests.dll" /logger:trx
       shell: pwsh
 
+    - name: TEMPORARY print screenshots
+      if: always()
+      shell: pwsh
+      run: |
+        Get-ChildItem ui-screenshots -Filter *.png | ForEach-Object {
+          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+          for ($i = 0; $i -lt $b.Length; $i += 8000) { Write-Host ("SHOT " + $_.BaseName + " " + $b.Substring($i, [Math]::Min(8000, $b.Length - $i))) }
+        }
+
     - name: Upload window screenshots
       if: always()
       uses: actions/upload-artifact@v6
